@@ -28,6 +28,11 @@ if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
 if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
 & $dxc.FullName -nologo -T ps_6_5 -E main -O3 -Vn kRayViewPs -Fh (Join-Path $out 'rayview_ps.h') (Join-Path $here 'shaders\rayview.hlsl') | Out-Null
 if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
+# the classic mode: the pixel shader depth-only draws get while something is cut open (classic\cut.hlsli)
+& $dxc.FullName -nologo -T ps_6_5 -E main -O3 -DF4CUT_MAPONLY -Vn kCutDepthPs -Fh (Join-Path $out 'cut_depth_ps.h') (Join-Path $here 'classic\cut_depth.hlsl') | Out-Null
+if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
+& $dxc.FullName -nologo -T ps_6_5 -E main -O3 -Vn kCutDepthObjPs -Fh (Join-Path $out 'cut_depth_obj_ps.h') (Join-Path $here 'classic\cut_depth.hlsl') | Out-Null
+if ($LASTEXITCODE) { throw "dxc failed ($LASTEXITCODE)" }
 # sun shafts without the cascades (F4RHI_GODRAYS; sun\godrays.inl): the trace, and the text of rt\rt_godrays.hlsli for the
 # apply shader the DLL compiles at run time (so the game, the trace and rt\test all march and scatter with the same code)
 & $dxc.FullName -nologo -T ps_6_5 -E main -O3 -Vn kGodraysPs -Fh (Join-Path $out 'godrays_ps.h') (Join-Path $here 'shaders\godrays.hlsl') | Out-Null
@@ -91,7 +96,7 @@ if (-not $NoGgxTable -or -not (Test-Path (Join-Path $ggxTable 'ggx_table.h'))) {
 # NvAPI (F4RHI_REFLEX, fg\f4reflex.cpp): header and import library from the SDK folder (R620, MIT licence), never copied into the repository.
 # Without the folder the DLL builds all the same and F4RHI_REFLEX logs that this build has no NvAPI.
 $nv = Test-Path (Join-Path $Nvapi 'nvapi.h'); $nvInc = if ($nv) { ' /DF4REFLEX_NVAPI /I"' + $Nvapi + '"' } else { '' }; $nvLib = if ($nv) { ' "' + $Nvapi + '\amd64\nvapi64.lib"' } else { Write-Host "NvAPI not found at $Nvapi`: F4RHI_REFLEX will report it unavailable"; '' }
-$dll = $vars + ' && cl /nologo /std:c++17 /O2 /MT /EHsc /W4 /LD' + $nvInc + $nrdInc + $rrDef + $upInc + ' /I"' + $Dlss + '\include" /I"' + $ggxTable + '" /I"' + $rtOut + '" /I"' + $cullOut + '" /I"' + $dlssOut + '" "' + $here + '\f4rhi.cpp" "' + $here + '\dlss\f4rr.cpp" "' + $here + '\upscale\f4up.cpp" "' + $here + '\native\n11.cpp" "' + $here + '\lighting\ggx_hook.cpp" "' + $here + '\rt\rt_passes.cpp" "' + $here + '\rt\rt_nrd.cpp" "' + $here + '\rt\rt_reflect.cpp" "' + $here + '\rt\rt_restir_gi.cpp" "' + $here + '\rt\rt_cache.cpp" "' + $here + '\fg\f4fg.cpp" "' + $here + '\fg\f4reflex.cpp" "' + $here + '\cull\f4cull_core.cpp" /Fo"' + $out + '\\" /Fe"' + $out +
+$dll = $vars + ' && cl /nologo /std:c++17 /O2 /MT /EHsc /bigobj /W4 /LD' + $nvInc + $nrdInc + $rrDef + $upInc + ' /I"' + $Dlss + '\include" /I"' + $ggxTable + '" /I"' + $rtOut + '" /I"' + $cullOut + '" /I"' + $dlssOut + '" "' + $here + '\f4rhi.cpp" "' + $here + '\dlss\f4rr.cpp" "' + $here + '\upscale\f4up.cpp" "' + $here + '\native\n11.cpp" "' + $here + '\lighting\ggx_hook.cpp" "' + $here + '\rt\rt_passes.cpp" "' + $here + '\rt\rt_nrd.cpp" "' + $here + '\rt\rt_reflect.cpp" "' + $here + '\rt\rt_restir_gi.cpp" "' + $here + '\rt\rt_cache.cpp" "' + $here + '\fg\f4fg.cpp" "' + $here + '\fg\f4reflex.cpp" "' + $here + '\cull\f4cull_core.cpp" /Fo"' + $out + '\\" /Fe"' + $out +
        '\f4rhi.dll" /link /MAP:"' + $out + '\f4rhi.map" /DEBUG:NONE d3d11.lib d3d12.lib dxgi.lib user32.lib advapi32.lib d3dcompiler.lib "' + $Dlss + '\lib\Windows_x86_64\x64\nvsdk_ngx_s.lib"' + $nvLib + $nrdLink
 cmd /c $dll
 if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }

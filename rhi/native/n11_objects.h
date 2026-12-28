@@ -3,11 +3,16 @@
 #include "n11_core.h"
 #include "../options/options.h"   // f4opt::Env: F4RHI_RELEASEMS, F4RHI_PLACED, F4RHI_SMOOTH may come from f4rhi.ini
 #include <unordered_map>   // hitch-s1b
+#include <memory>
 #include "../submit_thread.h"   // subq: F4RHI_SUBMITTHREAD
 #include "n11_cache.h"
 #include "n11_plan.h"
 #include "n11_place.h"
 #include "n11_pool.h"
+
+struct F4GeoDraw;
+#define F4OBJPART
+struct N11ObjPart { unsigned first, count, state; };   // N11_SetObjects: a piece of a draw
 
 namespace n11 {
 
@@ -15,6 +20,7 @@ struct Buffer; struct SamplerState;
 struct PipelineKey;
 
 // ---- the device's shared services (not a COM object; DeviceCom in n11_device.h wraps it) ----------------------------
+struct ShaderCore;
 struct Device {
     ComPtr<ID3D12Device> d12; ComPtr<ID3D12CommandQueue> queue; ComPtr<ID3D12Fence> fence; HANDLE fenceEvent = nullptr;
     std::mutex submitLock;                 // the queue, the fence value, the global resource states
@@ -75,7 +81,14 @@ struct Device {
     // declare them and the device traces rays inline. extra: what they are bound to, by GPU address (N11_SetExtra; 0: nothing,
     // the shader then finds no scene and zeros); extraGen counts the changes, from 1.
     bool extras = false; std::atomic<UINT64> extra[3] = {}; std::atomic<UINT> extraGen{ 1 };
-    HRESULT MakeGraphicsRoot(bool withExtras); void Extras(D3D12_GPU_VIRTUAL_ADDRESS out[3]) const; void SetExtras(ID3D12GraphicsCommandList* list, const D3D12_GPU_VIRTUAL_ADDRESS a[3]) const;
+    // cut: the root signature also has kRootCut (extras are on and the package has shaders with extra bit 3). cutAddress, cutDepth: the constants and
+    // the depth target they are for (N11_SetCut); a draw into any other target gets zeros: nothing is cut there. cutPixel: the pixel shader depth-only draws get.
+    bool cut = false; std::atomic<UINT64> cutAddress{ 0 }; UINT cutSkinned = 0; /* where the constants for people and creatures are, bytes after the others: every skinned shape's, and what personFor says hangs on one (N11_SetPersons) */ int (*personFor)(const F4GeoDraw* p, int depthAlone) = nullptr; std::atomic<bool> personsOn{ false }; std::atomic<const void*> cutDepth{ nullptr }, cutColour{ nullptr }; std::atomic<bool> cutStale{ false }, cutNoSky{ false }; void (*cutRefresh)() = nullptr; D3D12_GPU_VIRTUAL_ADDRESS (*tintFor)(const void* ib, UINT64 byte) = nullptr; std::atomic<bool> tintOn{ false }; int (*maskFor)(const void*, unsigned long long, const float*, const float*, unsigned*, float*) = nullptr; struct DepthStencilView* maskView = nullptr; std::atomic<bool> maskOn{ false }; /* N11_SetMask */ void (*onExposure)() = nullptr; /* N11_SetTint */   /* cutStale: the constants are older than the camera: the next draw into cutDepth asks for new ones (N11_SetCutRefresh) */ struct ShaderCore* cutPixel = nullptr;
+    // objects: the root signature also has kRootObj (the package has shaders with extra bit 4). objFor (N11_SetObjects): what a draw into cutDepth is made of. p: its packet, null for a plain call; key, byte: its index buffer
+    // and the first byte its indices count from, or, for a mesh whose vertex shader fetches indices and vertices itself, the view of its copies' transforms; b2: the draw's vertex constants; first, count: indices, counted from *from where that is not null (it and b2 may lie in upload memory, slow to read: only when a mesh has to be split).
+    // Answers how many pieces (a piece's first counts from `first`; what is wholly gone is not among them, so a piece may have a count of 0), or 0: draw it whole, with *state.
+    bool objects = false; std::atomic<bool> objOn{ false }; std::atomic<UINT> objBones[2][2][2] = {}; /* draws of shapes with bone numbers: by packets, by calls; without bones bound, with; asked, going (N11_ObjBones) */ unsigned (*objFor)(const struct F4GeoDraw* p, const void* key, UINT64 byte, const float* b2, const unsigned* from, unsigned first, unsigned count, const struct N11ObjPart** parts, unsigned* state) = nullptr; std::atomic<void (*)(const struct F4GeoDraw* p, const void* key, int why, unsigned draws, const unsigned* starts, const unsigned* counts)> objMiss{ nullptr };   /* N11_SetObjMiss */
+    HRESULT MakeGraphicsRoot(bool withExtras, bool withCut = false, bool withObjects = false); void Extras(D3D12_GPU_VIRTUAL_ADDRESS out[3]) const; void SetExtras(ID3D12GraphicsCommandList* list, const D3D12_GPU_VIRTUAL_ADDRESS a[3]) const;
     // state objects by description (Direct3D 11 hands out the same object for the same description)
     struct State { ID3D11DeviceChild* object; void (*unpin)(ID3D11DeviceChild*); }; std::mutex stateLock; std::unordered_map<UINT64, State> states; std::atomic<UINT> nextId{ 1 };   // unpin: gives up the table's hold
     // null views by resource dimension (index: D3D12_SRV_DIMENSION), and a null constant buffer's memory
@@ -477,10 +490,19 @@ inline ShaderInfo ParseShader(const void* bytecode, SIZE_T size)
 }
 // bytes, info: the bytecode the caller gave and what it declares. key: HashBytes of it (the hash `id` stands for).
 // dxil: the same shader as DXIL when the shader package has it (n11_dxil.h; points into the package, which outlives the shader); never parsed.
-struct ShaderCore { std::vector<unsigned char> bytes; ShaderInfo info; UINT id = 0; UINT64 key = 0; const unsigned char* dxil = nullptr; UINT dxilSize = 0; };
+static const UINT64 kTint = 0xc2b2ae3d27d4eb4full;   // the same, TINT: parts of the mesh are lit
+static const UINT64 kTops = 0x9e3779b97f4a7c15ull;   // devtools/shaders/cut.py TOPS: a shader's second replacement is in the package under its key xor this
+struct ShaderCore { std::vector<unsigned char> bytes; ShaderInfo info; UINT id = 0; UINT64 key = 0; const unsigned char* dxil = nullptr; UINT dxilSize = 0; bool skinned = false; /* it takes bones: people, creatures */ int pullRow = -1, pullSlot = 8; /* a vertex shader that gets nothing but SV_VertexID: the row of b2 whose third number is the first index of the draw, and where the transforms of the copies are (merge-instanced meshes, exe+0x28444a0) */ bool asks = false; /* its replacement reads what the object of the drawn piece does (kRootObj) */ bool exposes = false; /* the game's tone map: its t2 and b2 hold the exposure */ std::unique_ptr<ShaderCore> tint; std::unique_ptr<ShaderCore> tops; /* pixel shaders of the g-buffer, in a package that can be cut open: the one that draws the backs of walls as their solid tops */ };
+// One input, SV_VertexID, and constants whose row `pullRow` is (bytes a vertex, triangles a block, first index, -): the 42 vertex shaders of the game for merge-instanced meshes, by how many rows they have.
+inline void FindPull(ShaderCore& s)
+{
+    const unsigned char* b = s.bytes.data(); const size_t n = s.bytes.size(); if (n < 36 || memcmp(b, "DXBC", 4)) return; auto u = [&](size_t at) { UINT v = 0; if (at + 4 <= n) memcpy(&v, b + at, 4); return v; }; const UINT chunks = u(28);
+    for (UINT i = 0; i < chunks && i < 16; ++i) { const size_t c = u(32 + i * 4); if (c + 40 > n || memcmp(b + c, "ISGN", 4)) continue; const size_t name = c + 8 + u(c + 16); if (u(c + 8) != 1 || name + 12 > n || memcmp(b + name, "SV_VertexID", 12)) return;
+        const UINT rows = s.info.cbRows[2]; s.pullRow = rows == 12 ? 8 : rows == 6 || rows == 7 || rows == 8 || rows == 10 || rows == 13 || rows == 26 ? (int)rows - 1 : -1; s.pullSlot = rows == 26 ? 11 : rows == 6 || rows == 7 ? 7 : 8; return; }
+}
 template <class I> struct ShaderT final : Child<I> {
     ShaderCore s;
-    ShaderT(Device* d, const void* code, SIZE_T size) : Child<I>(d) { s.bytes.assign((const unsigned char*)code, (const unsigned char*)code + size); s.info = ParseShader(code, size); s.id = d->nextId++;
+    ShaderT(Device* d, const void* code, SIZE_T size) : Child<I>(d) { s.bytes.assign((const unsigned char*)code, (const unsigned char*)code + size); s.info = ParseShader(code, size); s.id = d->nextId++; { static const char bones[] = "BLENDINDICES"; s.skinned = std::search(s.bytes.begin(), s.bytes.end(), bones, bones + 12) != s.bytes.end(); } FindPull(s);
         if (!s.info.parsed) { s.info.cbMask = 0x3fff; s.info.cbCount = 14; s.info.samplerMask = 0xffff; s.info.samplerCount = 16; s.info.srvMask = 0xffff; s.info.srvCount = 16; for (auto& x : s.info.srvDim) x = D3D12_SRV_DIMENSION_TEXTURE2D; } }
 };
 using VertexShader = ShaderT<ID3D11VertexShader>; using PixelShader = ShaderT<ID3D11PixelShader>; using HullShader = ShaderT<ID3D11HullShader>;

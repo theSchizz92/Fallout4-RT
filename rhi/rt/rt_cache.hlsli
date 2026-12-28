@@ -27,6 +27,10 @@
 // the wrong side's light before one looks and closes it - once a cell, for a frame. RC_CHECK_ALL removes that and
 // the saving (bounce_test.inl measures both).
 //
+// Places. The cache can be told to answer in some places only (RC_ONLYAT, c_places: a map of 64 x 64 cells of the world seen from
+// above; the classic view, outdoors: where something is overhead). A hit anywhere else is shaded as without the cache, and so
+// are the hits of the cache's own rays: no cell is made there and the light of the open street stays what it is.
+//
 // Ray masks. Neither this file nor rt_cache.hlsl calls TraceRayInline: every ray (the anchor ray, the update's rays,
 // their shadow rays) goes through rt_common.hlsli's functions, so it takes whatever masks those take. After the merge
 // with main (player-body mask, bit 0x10, g_rtBody): the update never calls SurfaceAt, so its rays - from points in the
@@ -43,12 +47,17 @@ cbuffer CacheCb : register(b3)
     float  c_levelDist; uint  c_mask;  uint c_frame;   uint c_flags;     // cells within this distance of the camera are level 0; cells in the table - 1; the cache's frame counter; RC_*
     float  c_scale;     float c_jitter; uint c_history; uint c_budget;   // look control on what hits take from the cache (1: physical); share of a cell's edge by which a lookup is shifted at random; updates a cell's light is averaged over; rays the update pass may start a frame
     uint   c_evict;     uint  c_maxSamples; float c_spare; uint c_debug; // frames unasked-for after which a cell is freed; most rays a cell a frame; -; 1: the indirect pass shows the cache at the visible surface
+    float4 c_near;      // RC_AROUND: xyz: the point (scene space) the cells' sizes go by, in place of the camera's
+    float4 c_map;       // RC_ONLYAT: xy: the corner of the map's first cell (cache space), z: 1 / the edge of its cells
+    uint4  c_places[32];   // RC_ONLYAT: a bit a cell, row by row
 };
 #define RC_RECURSE 1u   // the cache's own rays read the cache at their hits: every bounce. Without: the cache holds one bounce (two in all)
 #define RC_ALWAYS  2u   // every hit takes its further bounces from the cache; without: only the hits the screen has no answer for
 #define RC_NOVIS   4u   // (for comparison) no ray from the hit to the cell's anchor: cells leak across walls they straddle
 #define RC_CHECK_ALL 8u // every hit sends the anchor ray, open cell or not
 #define RC_ADD     16u  // the cell's light comes on top of the hit's share of the ambient (g_offscreenBounce) instead of in its place: F4RHI_GI_INDOORS
+#define RC_AROUND    32u  // cells are the smallest round c_near, not round the camera (a camera far above the player: cells of 128 units would lie across walls)
+#define RC_ONLYAT  64u  // answers only where c_places says
 #define RC_WORDS   12u
 #define RC_LEVELS  8u
 
@@ -63,8 +72,15 @@ uint RcOctEncode(float3 n)
     return q.x | (q.y << 16);
 }
 uint RcFace(float3 n) { float3 a = abs(n); return a.x >= a.y && a.x >= a.z ? (n.x < 0 ? 1u : 0u) : a.y >= a.z ? (n.y < 0 ? 3u : 2u) : (n.z < 0 ? 5u : 4u); }
-uint RcLevel(float3 at) { float d = length(at - g_cameraPos); return d <= c_levelDist ? 0u : min(uint(log2(d / c_levelDist)) + 1, RC_LEVELS - 1); }
+uint RcLevel(float3 at) { float d = length(at - ((c_flags & RC_AROUND) ? c_near.xyz : g_cameraPos)); return d <= c_levelDist ? 0u : min(uint(log2(d / c_levelDist)) + 1, RC_LEVELS - 1); }
 float RcSize(uint level) { return c_cell * float(1u << level); }
+// Is the cache asked at a surface at `at` facing n? (Half a cell in front of it: the outside of a wall belongs to the street.)
+bool RcHere(float3 at, float3 n)
+{
+    if (!(c_flags & RC_ONLYAT)) return true;
+    int2 c = int2(floor((at.xy + n.xy * 32 + c_origin.xy - c_map.xy) * c_map.z)); if (any(c < 0) || any(c > 63)) return false;
+    uint i = uint(c.y * 64 + c.x); return ((c_places[i >> 7][(i >> 5) & 3] >> (i & 31)) & 1) != 0;
+}
 #define RC_COUNT(m) ((m) & 0xfffu)
 #define RC_OPEN(m)  (((m) >> 28) == 15u)
 float3 RcRgb(uint i) { return float3(asfloat(g_cache[i + 8]), asfloat(g_cache[i + 9]), asfloat(g_cache[i + 10])); }

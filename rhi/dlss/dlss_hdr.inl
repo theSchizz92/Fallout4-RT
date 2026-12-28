@@ -62,7 +62,7 @@ static bool DlssHdrReady(ID3D11Device* device)
         FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "stretch", "ps_5_0", 0, 0, &b, &err)) ||
         FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "depth", "ps_5_0", 0, 0, &c, &err))) {
         Log("DLSS before post-processing: shader -> 0x%08lx %s", hr, err ? (const char*)err->GetBufferPointer() : ""); return false; }
-    D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_DYNAMIC; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = 32; bd.Usage = D3D11_USAGE_DYNAMIC; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     D3D11_SAMPLER_DESC s = {}; s.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT; s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; s.MaxLOD = D3D11_FLOAT32_MAX; s.ComparisonFunc = D3D11_COMPARISON_NEVER;
     D3D11_SAMPLER_DESC l = s; l.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
     D3D11_RASTERIZER_DESC r = {}; r.FillMode = D3D11_FILL_SOLID; r.CullMode = D3D11_CULL_NONE; r.DepthClipEnable = TRUE;
@@ -129,10 +129,13 @@ static bool DlssHdrStretchDepth(ID3D11Device* device, ID3D11DeviceContext* c, co
     return true;
 }
 
+#include "../classic/meter.inl"   // the classic view's own light meter
+
 // Stage 0.
 static int DlssHdrUpscale(void* rendererData, void* renderTargetManager, const float* offsets)
 {
     g_hdr.full = false;   // a world frame was drawn: target 1 holds a render-size rectangle again
+    meter::Stage(rendererData, renderTargetManager);   // before any upscaler, whether that comes before the image-space effects or after them
     DlssOnInit();
     if (!DlssHdrAsked() || !g_dlssOn || !g_dlss || !rendererData || !renderTargetManager || !offsets) return 0;
     const game::RendererData* rd = static_cast<const game::RendererData*>(rendererData);
@@ -153,12 +156,13 @@ static int DlssHdrUpscale(void* rendererData, void* renderTargetManager, const f
     static int flags = -1; if (flags < 0) { char e[8]; flags = GetEnvironmentVariableA("F4RHI_DLSS_HDR_FLAGS", e, sizeof e) ? atoi(e) : 25; }
     a.flags = flags;
     const bool wantMv = MvWanted(); MvFrame mvf; if (wantMv) mvf = MvBefore(a.color, a.depth, a.motion, a.output, a.renderWidth, a.renderHeight);
+    ground::Take(a.depth, rw, rh);   // the classic mode's lines on the ground (classic\ground.inl)
     if (fg.most) FgTake(a.depth, a.motion, rw, rh, offsets[0], offsets[1]);   // frame generation's depth and motion, at render size, before they are stretched
     a.reset = g_presentIndex > g_hdr.lastRun + 2; g_hdr.lastRun = g_presentIndex;
     { CameraRead cam; CameraPick pick; FgCam c;   // a camera cut, as in F4RHI_DlssGame
       if (ReadCameraCache(&cam, &pick) && FgReadCamera(pick.picked, &c)) {
           const float dx = c.pos[0] - g_hdr.camWas[0], dy = c.pos[1] - g_hdr.camWas[1], dz = c.pos[2] - g_hdr.camWas[2], turn = c.dir[0] * g_hdr.camWas[3] + c.dir[1] * g_hdr.camWas[4] + c.dir[2] * g_hdr.camWas[5];
-          if (g_hdr.camHave && !a.reset && (dx * dx + dy * dy + dz * dz > 400.0f * 400.0f || turn < 0.5f)) { a.reset = 1; if (g_hdr.cuts++ < 20) Log("DLSS before post-processing: camera cut: history dropped"); }
+          if (g_hdr.camHave && !a.reset && (dx * dx + dy * dy + dz * dz > (classic::On() ? 4000.0f * 4000.0f : 400.0f * 400.0f) || turn < 0.5f)) { a.reset = 1; if (g_hdr.cuts++ < 20) Log("DLSS before post-processing: camera cut: history dropped"); }
           memcpy(g_hdr.camWas, c.pos, 12); memcpy(g_hdr.camWas + 3, c.dir, 12); g_hdr.camHave = true; } }
     if (g_dlssDump[0]) { char name[48]; strcpy_s(name, g_dlssDump); g_dlssDump[0] = 0;
         Log("DLSS dump %s (before post-processing, linear colour): render %ux%u, jitter %.4f %.4f pixels, reset %d", name, rw, rh, a.jitterX, a.jitterY, a.reset);

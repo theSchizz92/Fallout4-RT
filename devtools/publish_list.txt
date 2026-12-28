@@ -25,6 +25,7 @@ docs/
 !docs/port/rt_*.md
 !docs/release/RELEASE_NOTES_1.0.md
 !docs/release/RELEASE_NOTES_1.2.md
+!docs/classic/*.md
 # docs/release/README.md becomes README.md of the published tree and APPLYING.md goes into the change set; neither is
 # published under docs\ (make_patchset.ps1 places them).
 
@@ -33,3 +34,13 @@ devtools/set_display.ps1
 
 # Searches an export before it is published; of no use to a reader.
 devtools/scan_export.py
+
+# The classic mode's test tools that work only with folders and recordings of the project's own machine.
+devtools/classic/
+rhi/classic/rulecheck.cpp
+rhi/classic/ruleworld.inl
+rhi/classic/rulegame.*
+rhi/classic/insidewalk.*
+rhi/classic/insidetour.inl
+rhi/classic/needless_walk.cpp
+rhi/classic/flash_walk.cpp

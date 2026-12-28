@@ -1602,8 +1602,8 @@ set, three environment variables are read once and each frame costs two tests of
   camera's place); average, median, slowest hundredth and longest frame go to the log.
 - **The counter** (`F4RHI_COUNTER=1`, or a caption of up to 63 characters): frames a second, frame time and its curve, drawn into the
   picture itself so that every recorder sees it. Drawn by the processor and copied, with no shader and no state of the game's touched. Its own
-  cost is in the log every 600 frames and is part of the frame times it shows. Not drawn under HDR output, whose picture is floating point: set
-  `F4RHI_HDR=0`, which also puts both films in the same range.
+  cost is in the log every 600 frames and is part of the frame times it shows. Under HDR output it is drawn too, at the brightness of the
+  interface. In Fallout Classic it is on in play and has a row: Settings > Display > "Frame counter".
 - **Checked:** `rhi/camera/test/build.ps1`, 37 checks, all pass: whole sessions (record, F8, play, doors, another world) against a
   stand-in for the pieces of the game it touches, the queue's lock after a fault, a damaged route file, how far the smoothing strays,
   and the counter's pixels in three picture formats. In the game the walk has been played some dozens of times since (the figures of 1.2);
@@ -1928,7 +1928,7 @@ Defaults are given as full profile / lite profile where they differ.
 | `F4RHI_TESTMENU`, `F4RHI_TESTMENU_AFTER` | off, 10 s | Opens the pause menu without input |
 | `F4RHI_PATH`, `F4RHI_PATH_HOUR`, `F4RHI_PATH_WEATHER` | off, 12, 2b52a | `record` or `play`: a walk for comparison films ([3.15](#315-comparison-films-a-recorded-walk-and-a-frame-counter)); the hour and the weather it is filmed in |
 | `F4RHI_PATH_AUTO`, `F4RHI_PATH_SECONDS` | off | Tests of it: starts without a key after N seconds; ends a recording after N |
-| `F4RHI_COUNTER` | off | 1 or a caption: frames a second, frame time and curve in the picture |
+| `F4RHI_COUNTER` | off (Fallout Classic: on) | 1 or a caption: frames a second, frame time and curve in the picture |
 | `F4RHI_PATH_KEYS` | off | While a walk is played: Space stops it, notes the second, a picture and 24 frames; Left and Right step half a second; Space goes on |
 | `F4RHI_PATH_UP` | off | `units[,second]`: the walk's camera that much higher, up to that second |
 | `F4RHI_BLINKLOG` | off | Objects that leave the ray tracing scene and come back, with the reason, to `f4rhi_blink.csv` |

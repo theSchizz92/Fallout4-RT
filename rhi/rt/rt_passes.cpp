@@ -104,7 +104,7 @@ void BuildLightGrid(const Light* lights, UINT count, const float* centre, float 
                 keyed.clear();
                 for (UINT j = 0; j < n; ++j) { const UINT index = out[out[i] + j]; const Light& l = lights[index]; float d2 = 0;
                     for (int k = 0; k < 3; ++k) { const float v = l.pos[k] < mn[k] ? mn[k] - l.pos[k] : l.pos[k] > mn[k] + cell ? l.pos[k] - mn[k] - cell : 0; d2 += v * v; }
-                    const float xr = (std::min)(std::sqrt(d2) / l.radius, 1.0f), fall = 1 - (std::min)((std::max)(l.atten[0] + l.atten[1] * std::pow(xr, l.atten[2]), 0.0f), 1.0f);
+                    const float xr = (std::min)(std::sqrt(d2) / l.radius, 1.0f), fall = (l.flags & LIGHT_SPOT) && l.exponent < 0 ? 1 - xr : 1 - (std::min)((std::max)(l.atten[0] + l.atten[1] * std::pow(xr, l.atten[2]), 0.0f), 1.0f);   // (the first: a light he carries, rt_lights.hlsl CarriedEgg)
                     keyed.push_back({ -(0.2126f * l.color[0] + 0.7152f * l.color[1] + 0.0722f * l.color[2]) * std::pow(fall, 2.2f), index }); }
                 std::sort(keyed.begin(), keyed.end());
                 for (UINT j = 0; j < n; ++j) out[out[i] + j] = keyed[j].second; }

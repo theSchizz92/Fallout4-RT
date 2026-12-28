@@ -28,7 +28,7 @@ struct ShaderTable {
     // The four masks are what the DXIL declares (register space 0); each has to be within what the original declares.
     // family: one bit per shader family (F4RHI_DXIL_FAMILY). flags: an entry with a flag this build does not know is not
     // used. kFlagExtra: the DXIL also declares bindings in register space 1, which the layer fills itself (the game knows
-    // nothing of them): `extra` says which, bit 0 t0 (a top-level acceleration structure), bit 1 t1 (a structured buffer),
+    // nothing of them): `extra` says which, bit 3 b1 (what is cut open: rhi\classic\cut.hlsli), bit 4 b3 (what the object of the drawn piece does: the same), bit 0 t0 (a top-level acceleration structure), bit 1 t1 (a structured buffer),
     // bit 2 b0 (constants); N11_SetExtra gives their addresses. Such an entry is used only with F4RHI_DXIL_RT=1 on a device
     // that traces rays inline (docs/port/rt_forward.md); otherwise the shader has no replacement, so its pipelines stay
     // on the game's bytecode.
@@ -37,7 +37,7 @@ struct ShaderTable {
 
     std::vector<unsigned char> file; const Entry* entries = nullptr; UINT count = 0; Header header = {}; std::wstring path;
     bool active = false, log = false;                       // active: the file was read and has entries the switches leave
-    bool extraWanted = false, extraOn = false; UINT extraEntries = 0;   // F4RHI_DXIL_RT=1; that, entries with kFlagExtra left by the switches, and a device that can (ExtrasUsable); how many such entries
+    bool extraWanted = false, extraOn = false; UINT extraEntries = 0, cutEntries = 0, objEntries = 0;   // cutEntries: those with b1; objEntries: with b3. F4RHI_DXIL_RT=1; that, entries with kFlagExtra left by the switches, and a device that can (ExtrasUsable); how many such entries
     UINT32 familyMask = ~0u; UINT first = 0, end = ~0u;     // F4RHI_DXIL_FAMILY, F4RHI_DXIL_RANGE
     bool psoFilter = false; UINT psoLo = 0, psoHi = 0xffff; // F4RHI_DXIL_PSO: the top 16 bits of a pipeline's key as made of its original shaders
     std::atomic<long> seen{ 0 }, matched{ 0 }, refused{ 0 }, off{ 0 };   // shaders created; given a replacement; entry found but not this shader's; entry switched off
@@ -49,7 +49,7 @@ struct ShaderTable {
     bool PipelineAllowed(UINT64 key0) const { const UINT top = (UINT)(key0 >> 48); return !psoFilter || (top >= psoLo && top <= psoHi); }
     // Goes into the pipeline cache file's header: a file written with another package is started again.
     // (With the space-1 parameters the root signature is another one: another tag, and OpenPipelineCache another file.)
-    UINT32 CacheTag() const { return ((UINT32)(header.contentHash ^ header.contentHash >> 32) ^ (extraOn ? 0x52540000u : 0u)) | 1u; }
+    UINT32 CacheTag() const { return ((UINT32)(header.contentHash ^ header.contentHash >> 32) ^ (extraOn ? cutEntries ? objEntries ? 0x4f420000u : 0x43540000u : 0x52540000u : 0u)) | 1u; }
 };
 static_assert(sizeof(ShaderTable::Header) == 64 && sizeof(ShaderTable::Entry) == 64, "the package file's layout");
 inline ShaderTable g_shaders;
@@ -57,7 +57,7 @@ inline ShaderTable g_shaders;
 inline void ShaderTable::Load(const wchar_t* path_)
 {
     file.clear(); file.shrink_to_fit(); entries = nullptr; count = 0; header = {}; active = false; path = path_ ? path_ : L""; seen = 0; matched = 0; refused = 0; off = 0;
-    familyMask = ~0u; first = 0; end = ~0u; psoFilter = false; psoLo = 0; psoHi = 0xffff; log = false; extraWanted = extraOn = false; extraEntries = 0;
+    familyMask = ~0u; first = 0; end = ~0u; psoFilter = false; psoLo = 0; psoHi = 0xffff; log = false; extraWanted = extraOn = false; extraEntries = cutEntries = objEntries = 0;
     if (path.empty()) return;
     char e[64]; DWORD n = GetEnvironmentVariableA("F4RHI_DXIL", e, sizeof e);
     if (n && n < sizeof e && e[0] == '0') { Log("native: shader package %ls: not read (F4RHI_DXIL=0)", path.c_str()); return; }
@@ -86,7 +86,7 @@ inline void ShaderTable::Load(const wchar_t* path_)
             if (i && x.key <= entries[i - 1].key) bad = "entries are not sorted by key, or two have the same key";
             else if (x.dxilOffset < blobs || !x.dxilSize || (UINT64)x.dxilOffset + x.dxilSize > file.size() || x.stage > 5) bad = "an entry points outside the file";
             else if (x.dxilSize < 32 || memcmp(file.data() + x.dxilOffset, "DXBC", 4) != 0) bad = "a blob is not a container";
-            else if ((x.flags & kKnownFlags) == x.flags && ((x.flags & kFlagExtra) ? !x.extra || (x.extra & ~7) || x.stage != 1 : x.extra != 0)) bad = "an entry's space-1 bindings are not ones this build has (pixel stage: t0, t1, b0)";
+            else if ((x.flags & kKnownFlags) == x.flags && ((x.flags & kFlagExtra) ? !x.extra || (x.extra & ~31) || x.stage != 1 : x.extra != 0)) bad = "an entry's space-1 bindings are not ones this build has (pixel stage: t0, t1, b0, b1, b3)";
         }
     }
     if (bad) { Log("native: shader package %ls: %s; no shader is replaced", path.c_str(), bad); file.clear(); file.shrink_to_fit(); entries = nullptr; count = 0; header = {}; return; }
@@ -96,7 +96,7 @@ inline void ShaderTable::Load(const wchar_t* path_)
     n = GetEnvironmentVariableA("F4RHI_DXIL_PSO", e, sizeof e); if (n && n < sizeof e) { char* dash = nullptr; psoLo = (UINT)strtoul(e, &dash, 16); psoHi = dash && *dash == '-' ? (UINT)strtoul(dash + 1, nullptr, 16) : psoLo; psoFilter = true; }
     n = GetEnvironmentVariableA("F4RHI_DXIL_LOG", e, sizeof e); log = n && n < sizeof e && e[0] == '1';
     n = GetEnvironmentVariableA("F4RHI_DXIL_RT", e, sizeof e); extraWanted = n && n < sizeof e && e[0] == '1';
-    UINT left = 0; for (UINT i = 0; i < count; ++i) if (i >= first && i < end && (familyMask == ~0u || (entries[i].family & familyMask)) && !(entries[i].flags & ~kKnownFlags)) { if (entries[i].flags & kFlagExtra) { ++extraEntries; if (!extraWanted) continue; } ++left; }
+    UINT left = 0; for (UINT i = 0; i < count; ++i) if (i >= first && i < end && (familyMask == ~0u || (entries[i].family & familyMask)) && !(entries[i].flags & ~kKnownFlags)) { if (entries[i].flags & kFlagExtra) { ++extraEntries; if (entries[i].extra & 8) ++cutEntries; if (entries[i].extra & 16) ++objEntries; if (!extraWanted) continue; } ++left; }
     active = left != 0;
     if (extraEntries) Log("native: shader package: %u entries declare bindings in register space 1 (ray queries); %s", extraEntries, extraWanted ? "wanted (F4RHI_DXIL_RT=1)" : "not used without F4RHI_DXIL_RT=1: those shaders stay on the game's bytecode");
     QueryPerformanceCounter(&t1); QueryPerformanceFrequency(&f);
@@ -142,7 +142,7 @@ inline void ShaderTable::Attach(ShaderCore& s, UINT stage)
     else if (!s.info.parsed || (x.cbMask & ~s.info.cbMask) || (x.srvMask & ~s.info.srvMask) || (x.samplerMask & ~s.info.samplerMask) || (x.uavMask & ~s.info.uavMask)) why = "the replacement declares a register the original does not";
     if (why) { if (refused++ < 16) Log("native: shader package: entry %u (key %016llx) is not used: %s", lo, (unsigned long long)x.key, why); return; }
     if (lo < first || lo >= end || (familyMask != ~0u && !(x.family & familyMask)) || ((x.flags & kFlagExtra) && !extraOn)) { ++off; return; }
-    s.dxil = file.data() + x.dxilOffset; s.dxilSize = x.dxilSize; ++matched;
+    s.dxil = file.data() + x.dxilOffset; s.dxilSize = x.dxilSize; s.asks = (x.flags & kFlagExtra) && (x.extra & 16); ++matched;
     if (log) Log("native: shader %u (stage %u, key %016llx, %zu bytes) has replacement %u (%u bytes)", s.id, stage, (unsigned long long)s.key, s.bytes.size(), lo, x.dxilSize);
 }
 }   // namespace n11

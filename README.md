@@ -1,4 +1,22 @@
-# Fallout 4 (PC 1.10.163) on Direct3D 12 with ray tracing
+# Fallout Classic: Fallout 4 (PC 1.10.163) played like the first two Fallouts
+
+**This is the branch `fallout-classic`.** It is version 1.2 of the renderer below plus one more mode, "Classic view": Fallout 4 from
+above, houses that open where they hide you, a grid of hexagons, and fights in turns with action points. It is an early state with
+known faults; the first page below lists them.
+
+| | |
+|---|---|
+| [docs/classic/README.md](docs/classic/README.md) | what it is, what works, known issues |
+| [docs/classic/PLAYING.md](docs/classic/PLAYING.md) | keys, fights, settings |
+| [docs/classic/BUILDING.md](docs/classic/BUILDING.md) | how to build it: the steps below, and a shader package of its own |
+| [docs/classic/DESIGN.md](docs/classic/DESIGN.md) | how it works, for programmers |
+
+Everything from here on is the page of version 1.2, which this branch contains. Without "Classic view" the game plays and looks as
+it does there.
+
+---
+
+# The renderer: Direct3D 12 with ray tracing
 
 [![Fallout 4: original vs ray traced, side by side](https://img.youtube.com/vi/2eub1NyrI6o/maxresdefault.jpg)](https://www.youtube.com/watch?v=2eub1NyrI6o)
 
@@ -23,8 +41,8 @@ out in Direct3D 12 by a module of our own (`f4rhi.dll`, source in `rhi\`), and o
 
 | Branch | What it is |
 |---|---|
-| [`f4rhi-1.2`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.2) | **the current version, this page.** [Release notes](docs/release/RELEASE_NOTES_1.2.md) |
-| [`fallout-classic`](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic) | **Fallout Classic**: version 1.2 with a mode that plays Fallout 4 from above, like the first two Fallouts, with fights in turns. An early state with known faults |
+| [`f4rhi-1.2`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.2) | **the current version of the renderer.** [Release notes](docs/release/RELEASE_NOTES_1.2.md) |
+| [`fallout-classic`](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic) | **this branch.** Fallout Classic: version 1.2 with a mode that plays Fallout 4 from above, like the first two Fallouts, with fights in turns. An early state with known faults |
 | [`f4rhi-1.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.0) | the first version, kept as it was |
 
 ### New in 1.2

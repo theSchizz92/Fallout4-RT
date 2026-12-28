@@ -156,7 +156,13 @@ inline void Device::PsoWorker(Device* dev)
         if (ms > 100 && dev->psoSlowSaid++ < 48) Log("native: a worker took %.0f ms to make a pipeline (%s shaders; keys vs %016llx ps %016llx hs %016llx ds %016llx gs %016llx); ready %.0f ms after the draw that asked", ms, onDxil ? "replacement" : "the game's own", j->keys[0], j->keys[1], j->keys[2], j->keys[3], j->keys[4], late);
     }
 }
-inline ID3D12PipelineState* Context::Pipeline()
+// mask, and a mesh with lit parts (tintHere): a pipeline nobody has made yet comes from a worker thread. Until it is there the mask goes without that
+// mesh, and the lit mesh is drawn as if it were not lit: a fight does not begin with a dozen pipelines of 30 ms.
+inline ID3D12PipelineState* Context::Pipeline(bool mask)
+{
+    ID3D12PipelineState* p = MakePipeline(mask); if (!p && !mask && tintHere) { const auto lit = tintHere; tintHere = 0; p = MakePipeline(false); tintHere = lit; } return p;
+}
+inline ID3D12PipelineState* Context::MakePipeline(bool mask)
 {
     psoSkip = false;
     if (dev->psoAsync) { const UINT gen = dev->psoGen.load(std::memory_order_relaxed); if (gen != psoGenSeen) { psoGenSeen = gen; memset(psoRecent, 0, sizeof psoRecent); } }   // a worker replaced a stand-in: the remembered pointers go
@@ -171,8 +177,20 @@ inline ID3D12PipelineState* Context::Pipeline()
     k.topologyType = topology >= D3D11_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH : topology == D3D11_PRIMITIVE_TOPOLOGY_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT :
                      (topology == D3D11_PRIMITIVE_TOPOLOGY_LINELIST || topology == D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP || topology == D3D11_PRIMITIVE_TOPOLOGY_LINELIST_ADJ || topology == D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ) ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     bool strip = topology == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP || topology == D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP || topology == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ || topology == D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ;
+    // Depth alone, into the world's depth while something is cut open: with a pixel shader that only drops what is cut
+    const bool cutDepthOnly = dev->cut && !stage[kPS].shader && !stage[kGS].shader && dev->cutPixel && CutHere() && d->d12.DepthEnable && d->d12.DepthWriteMask == D3D12_DEPTH_WRITE_MASK_ALL; if (cutDepthOnly) k.depthOff |= 8u;
+    if (dev->cutNoSky.load(std::memory_order_relaxed) && stage[kPS].shader && rtCount && rtv[0] && rtv[0]->core == dev->cutColour.load(std::memory_order_relaxed)) switch (stage[kPS].shader->key) {   // Sky_ps_0 to _8: indoors, with the roof open, the sky's dome would stand all round the building
+        case 0xf84d0ea20dbfb88aull: case 0xfc060cebf10b2453ull: case 0x79421d577e17d603ull: case 0x204ec7e9e7d05244ull: case 0xa9fd6176460884abull: case 0x01016b38fb66827full: case 0xa5a0e783a7e96cc6ull: case 0x8dc6f0b502c31ae5ull: case 0x04d172f0797885eeull: psoSkip = true; return nullptr; }
+    // The g-buffer of a picture that is cut open: the backs of walls are drawn too, as the solid tops of what is hollow in the game (devtools\shaders\cut.py)
+    const bool tint = tintHere && stage[kPS].shader && stage[kPS].shader->tint; if (tint) k.depthOff |= 32u;   // parts of this mesh are lit (rhi\classic\tint.hlsli)
+    const bool tops = !tint && stage[kPS].shader && stage[kPS].shader->tops && r->d12.CullMode == D3D12_CULL_MODE_BACK && !stage[kVS].shader->skinned && !person && stage[kVS].shader->dxil && !stage[kHS].shader && !stage[kGS].shader && CutHere(); if (tops) k.depthOff |= 16u;
     k.stripCut = strip ? (ibFormat == DXGI_FORMAT_R32_UINT ? 2u : 1u) : 0u;
+    if (mask) { k.blend = k.depth = 0; k.rtCount = 0; memset(k.rt, 0, sizeof k.rt); k.dsv = DXGI_FORMAT_D24_UNORM_S8_UINT; k.samples = 1; k.depthOff = 64u; }   // MaskDraw: the game's own shaders, depth and a number only
     UINT64 hash = HashKey(k);
+    { static const bool tell = GetEnvironmentVariableA("F4RHI_CUT_LOG", nullptr, 0) > 0; if (tell && dev->cut && CutHere() && d->d12.DepthEnable && d->d12.DepthWriteMask == D3D12_DEPTH_WRITE_MASK_ALL && !(k.depthOff & 2)) { static std::mutex m; static std::unordered_map<UINT64, int> seen; std::lock_guard<std::mutex> l(m); if (seen.size() < 4000 && !seen[hash]++)
+        Log("cut log: %s: vs %016llx ps %016llx (replaced %d %d) hs %016llx, %u targets, depth function %d, blend %d", cutDepthOnly ? "depth alone, cut" : !stage[kPS].shader ? "depth alone, NOT CUT" : stage[kPS].shader->dxil ? "colour, replaced" : "colour, NOT REPLACED", stage[kVS].shader->key, stage[kPS].shader ? stage[kPS].shader->key : 0ull, stage[kVS].shader->dxil ? 1 : 0, stage[kPS].shader && stage[kPS].shader->dxil ? 1 : 0, stage[kHS].shader ? stage[kHS].shader->key : 0ull, rtCount, (int)d->d12.DepthFunc, (int)b->d12.RenderTarget[0].BlendEnable); } }   // F4RHI_CUT_LOG=1 (diagnostic): every kind of draw that writes the depth something is cut out of
+    { static const bool tell = GetEnvironmentVariableA("F4RHI_CUT_LOG", nullptr, 0) > 0; if (tell && dev->cut && stage[kPS].shader && rtCount) for (UINT i = 0; i < rtCount; ++i) if (rtv[i] && rtv[i]->core == dev->cutColour.load(std::memory_order_relaxed)) { static std::mutex m; static std::unordered_map<UINT64, int> seen; std::lock_guard<std::mutex> l(m); if (seen.size() < 4000 && !seen[hash]++)
+        Log("cut log: world colour (slot %u of %u): ps %016llx vs %016llx, blend %d %d %d, depth test %d func %d write %d, stencil %d, topology %d", i, rtCount, stage[kPS].shader->key, stage[kVS].shader->key, (int)b->d12.RenderTarget[i].BlendEnable, (int)b->d12.RenderTarget[i].SrcBlend, (int)b->d12.RenderTarget[i].DestBlend, (int)d->d12.DepthEnable, (int)d->d12.DepthFunc, (int)d->d12.DepthWriteMask, (int)d->d12.StencilEnable, (int)topology); } }   // ... and of draw into the world's picture
     PsoSlot& recent = psoRecent[hash & (kPsoSlots - 1)]; if (recent.hash == hash && recent.pso) return recent.pso;
     hitch::Guard<std::mutex> hold(dev->psoLock, hitch::kLockPso);
     auto it = dev->pso.find(hash); if (it != dev->pso.end()) { recent.hash = hash; recent.pso = it->second.Get(); return recent.pso; }
@@ -182,7 +200,7 @@ inline ID3D12PipelineState* Context::Pipeline()
     // The shaders. Replacement shaders (n11_dxil.h) are used for every stage or for none: Direct3D 12 refuses a pipeline
     // with a DXBC stage and a DXIL stage. `shaders(true)` puts the replacements into the description, `shaders(false)`
     // the bytecode the game gave.
-    ShaderCore* const bound[5] = { stage[kVS].shader, stage[kPS].shader, stage[kHS].shader, stage[kDS].shader, stage[kGS].shader };
+    ShaderCore* const bound[5] = { stage[kVS].shader, cutDepthOnly ? dev->cutPixel : mask ? stage[kPS].shader : tint ? stage[kPS].shader->tint.get() : tops ? stage[kPS].shader->tops.get() : stage[kPS].shader, stage[kHS].shader, stage[kDS].shader, stage[kGS].shader };
     auto shaders = [&](bool dxil) {
         D3D12_SHADER_BYTECODE* to[5] = { &p.VS, &p.PS, &p.HS, &p.DS, &p.GS };
         for (int i = 0; i < 5; ++i) { *to[i] = {}; if (ShaderCore* s = bound[i]) { to[i]->pShaderBytecode = dxil ? s->dxil : s->bytes.data(); to[i]->BytecodeLength = dxil ? s->dxilSize : s->bytes.size(); } }
@@ -192,26 +210,31 @@ inline ID3D12PipelineState* Context::Pipeline()
     // that uses one counts as "a stage has no replacement": it is made from DXBC for every stage. GGX therefore wins for
     // the pipelines it changes, DXIL takes the rest, and no pipeline mixes the two kinds.
     bool useDxil = false;
-    if (dev->dxil) { UINT have = 0, miss = 0; for (ShaderCore* s : bound) if (s) { if (s->dxil) ++have; else ++miss; } useDxil = have && !miss; if (have && miss) { ++dev->dxilPartial; if (g_shaders.log) Log("native: pipeline stays on the original shaders: %u of its stages have no replacement (keys vs %016llx ps %016llx hs %016llx ds %016llx gs %016llx; * marks the missing ones:%s%s%s%s%s)", miss, bound[0] ? bound[0]->key : 0ull, bound[1] ? bound[1]->key : 0ull, bound[2] ? bound[2]->key : 0ull, bound[3] ? bound[3]->key : 0ull, bound[4] ? bound[4]->key : 0ull, bound[0] && !bound[0]->dxil ? " *vs" : "", bound[1] && !bound[1]->dxil ? " *ps" : "", bound[2] && !bound[2]->dxil ? " *hs" : "", bound[3] && !bound[3]->dxil ? " *ds" : "", bound[4] && !bound[4]->dxil ? " *gs" : ""); } }
+    if (dev->dxil && !mask) { UINT have = 0, miss = 0; for (ShaderCore* s : bound) if (s) { if (s->dxil) ++have; else ++miss; } useDxil = have && !miss; if (have && miss) { ++dev->dxilPartial; if (g_shaders.log) Log("native: pipeline stays on the original shaders: %u of its stages have no replacement (keys vs %016llx ps %016llx hs %016llx ds %016llx gs %016llx; * marks the missing ones:%s%s%s%s%s)", miss, bound[0] ? bound[0]->key : 0ull, bound[1] ? bound[1]->key : 0ull, bound[2] ? bound[2]->key : 0ull, bound[3] ? bound[3]->key : 0ull, bound[4] ? bound[4]->key : 0ull, bound[0] && !bound[0]->dxil ? " *vs" : "", bound[1] && !bound[1]->dxil ? " *ps" : "", bound[2] && !bound[2]->dxil ? " *hs" : "", bound[3] && !bound[3]->dxil ? " *ds" : "", bound[4] && !bound[4]->dxil ? " *gs" : ""); } }
     shaders(false);
-    p.BlendState = b->d12; p.SampleMask = sampleMask; p.RasterizerState = r->d12; p.DepthStencilState = d->d12;
+    p.BlendState = b->d12; p.SampleMask = sampleMask; p.RasterizerState = r->d12; p.DepthStencilState = d->d12; if (tops && !mask) p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
     if (!dsv) { p.DepthStencilState.DepthEnable = FALSE; p.DepthStencilState.StencilEnable = FALSE; }
     else { if (dsv->readOnlyDepth) p.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO; if (!HasStencil(dsv->format)) p.DepthStencilState.StencilEnable = FALSE; else if (dsv->readOnlyStencil) p.DepthStencilState.StencilWriteMask = 0; }
     if (layout) { p.InputLayout.pInputElementDescs = layout->elements.data(); p.InputLayout.NumElements = (UINT)layout->elements.size(); }
     p.IBStripCutValue = k.stripCut == 2 ? D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF : k.stripCut == 1 ? D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF : D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;
     p.PrimitiveTopologyType = (D3D12_PRIMITIVE_TOPOLOGY_TYPE)k.topologyType; p.NumRenderTargets = rtCount; for (UINT i = 0; i < rtCount; ++i) p.RTVFormats[i] = k.rt[i];
     p.DSVFormat = k.dsv; p.SampleDesc.Count = k.samples ? k.samples : 1;
+    if (mask) {
+        p.NumRenderTargets = 0; memset(p.RTVFormats, 0, sizeof p.RTVFormats); p.DSVFormat = k.dsv; p.SampleDesc.Count = 1; p.BlendState = defaultBlend->d12; D3D12_DEPTH_STENCIL_DESC& z = p.DepthStencilState; z = {}; z.DepthEnable = TRUE; z.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL; z.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL; z.StencilEnable = TRUE; z.StencilReadMask = z.StencilWriteMask = 0xff;
+        z.FrontFace.StencilFailOp = z.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP; z.FrontFace.StencilPassOp = D3D12_STENCIL_OP_REPLACE; z.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS; z.BackFace = z.FrontFace;
+    }
     // with a cache file: the driver's stored form of this pipeline, if an earlier run made it
     PipelineCache& cache = dev->psoCache; UINT64 stable[2] = {}; bool stored = false;
     if (useDxil && g_shaders.psoFilter) { StableKey(p, stable); useDxil = g_shaders.PipelineAllowed(stable[0]); }   // F4RHI_DXIL_PSO: by the key of the pipeline as made of the original shaders
     ComPtr<ID3D12PipelineState> made; HRESULT hr = S_OK;
     bool standIn = false;
-    if (dev->psoAsync && (useDxil || (dev->psoAsync >= 2 && dsv))) {   // F4RHI_PSOASYNC (above): to a worker, unless the cache file has it (then it is quick, and made here)
+    if (mask || tint || dev->psoAsync && (useDxil || (dev->psoAsync >= 2 && dsv))) {   // F4RHI_PSOASYNC (above): to a worker, unless the cache file has it (then it is quick, and made here)
         shaders(useDxil); bool known = false;
         if (cache.active) { StableKey(p, stable); auto e = cache.index.find(stable[0]); known = (e != cache.index.end() && e->second.check == stable[1]) || cache.SpecReady(stable) || dev->psoPlan.Has(stable); }   // (F4RHI_PSOSPEC: or one made on speculation; F4RHI_PSOPLAN: or one the plan's store has)
         if (!known) {
             cache.SpecMiss(p, stable); { const UINT64 names[5] = { bound[0]->key, bound[1] ? bound[1]->key : 0ull, bound[2] ? bound[2]->key : 0ull, bound[3] ? bound[3]->key : 0ull, bound[4] ? bound[4]->key : 0ull }; dev->psoPlan.Miss(p, names, stable); }
-            const bool leftOut = dev->psoAsync >= 2 && dsv != nullptr;
+            const bool leftOut = mask || tint || (dev->psoAsync >= 2 && dsv != nullptr);
+            if (dev->psoThreads.empty()) for (int i = 0; i < 2; ++i) dev->psoThreads.emplace_back(Device::PsoWorker, dev);   // F4RHI_PSOASYNC is off: these two only for mask and lit parts
             Device::PsoJob* j = new Device::PsoJob; j->hash = hash; j->p = p; j->useDxil = useDxil; j->leftOut = leftOut; QueryPerformanceCounter(&j->queued);
             if (layout) { j->elements = layout->elements; j->names.reserve(j->elements.size()); for (auto& el : j->elements) { j->names.emplace_back(el.SemanticName ? el.SemanticName : ""); } for (size_t i = 0; i < j->elements.size(); ++i) j->elements[i].SemanticName = j->names[i].c_str(); j->p.InputLayout.pInputElementDescs = j->elements.data(); }
             for (int i = 0; i < 5; ++i) if (ShaderCore* s = bound[i]) { j->keys[i] = s->key; if (useDxil) { j->dxil[i].pShaderBytecode = s->dxil; j->dxil[i].BytecodeLength = s->dxilSize; } if (!useDxil || leftOut) j->orig[i] = s->bytes; }
@@ -224,7 +247,7 @@ inline ID3D12PipelineState* Context::Pipeline()
     }
     std::vector<unsigned char> planBlob; bool planned = false;
     for (int originals = useDxil ? 0 : 1; originals < 2; ++originals) {   // with the replacements first; if Direct3D 12 refuses that, with the originals
-        shaders(!originals); p.CachedPSO = {}; stored = false; planned = false;
+        shaders(!originals); if (originals) p.RasterizerState = r->d12; p.CachedPSO = {}; stored = false; planned = false;
         if (cache.active) {
             StableKey(p, stable);   // (of the bytes in the description: a pipeline on DXIL and the same one on the originals are two records)
             if (ComPtr<ID3D12PipelineState> ahead = cache.TakeAhead(stable)) { if (!originals) ++dev->dxilPipelines; dev->pso[hash] = ahead; recent.hash = hash; recent.pso = ahead.Get(); return recent.pso; }   // created by the cache's threads after the file was read
@@ -317,6 +340,7 @@ __declspec(noinline) inline void Context::BindTables(Stage s, UINT rootBase)
         }
         dev->d12->CopyDescriptors(1, &cpu, &in.srvCount, in.srvCount, src, nullptr, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         if (compute) list->SetComputeRootDescriptorTable(rootBase + 1, gpu); else list->SetGraphicsRootDescriptorTable(rootBase + 1, gpu);
+        st.srvTableGpu = gpu.ptr;
     }
     st.dirtySrv = false;
     if (st.dirtySampler && in.samplerCount) {
@@ -379,14 +403,36 @@ inline void Context::EmitDynamicState(ID3D12GraphicsCommandList* list)
     if (dirtyBlendFactor) { list->OMSetBlendFactor(blendFactor); dirtyBlendFactor = false; }
     if (dirtyStencilRef) { list->OMSetStencilRef(stencilRef); dirtyStencilRef = false; }
 }
+// Whether the draw that comes hangs on somebody. Another answer than the last draw's: other constants, and the backs of walls as solid tops are not for them, so the pipeline is looked up again.
+inline void Context::Person(const F4GeoDraw* p)
+{
+    const ShaderCore* v = stage[kVS].shader; const int who = v && !v->skinned && !deferred && dev->personsOn.load(std::memory_order_relaxed) && CutHere() ? dev->personFor(p, stage[kPS].shader ? 0 : 1) : 0; const bool now = who != 0; personState = (UINT)who >> 1;
+    if (now != person) { person = now; dirtyPipeline = true; }
+}
+// The state of the person this draw belongs to, whether it has bones or hangs on them (is: it belongs to one)
+inline UINT Context::PersonOf(const F4GeoDraw* p, bool* is)
+{
+    const ShaderCore* v = stage[kVS].shader; if (person || !v || !v->skinned || deferred || !dev->personsOn.load(std::memory_order_relaxed)) { *is = person; return person ? personState : 0; }
+    const int who = dev->personFor(p, stage[kPS].shader ? 0 : 1); *is = who != 0; return (UINT)who >> 1;
+}
 inline bool Context::PrepareDraw(bool indexed, bool packets)
 {
     Note("draw", statDraws); CheckAlive(dev, "start of a draw"); hitch::Scope hs(hitch::kDraw);
     if (!stage[kVS].shader || topology == D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED) return false;
     if (FAILED(Open())) return false;
+    if (!maskItems.empty() && dirtyTargets && !CutHere()) MaskReplay();   // the world's g-buffer is left
     ID3D12GraphicsCommandList* list = rec->list.Get();
-    if (!graphicsRootSet) { list->SetGraphicsRootSignature(dev->rootGraphics.Get()); graphicsRootSet = true; extraSeen = 0; for (auto& s : stage) s.dirtyCb = s.dirtySrv = s.dirtySampler = true; }
+    if (!graphicsRootSet) { list->SetGraphicsRootSignature(dev->rootGraphics.Get()); graphicsRootSet = true; extraSeen = 0; cutSeen = 0; objSeen = 0; if (dev->objects) list->SetGraphicsRoot32BitConstant(kRootObj, 0, 0); for (auto& s : stage) s.dirtyCb = s.dirtySrv = s.dirtySampler = true; }
+    if (dev->cut && dev->cutRefresh && !deferred && dev->cutStale.load(std::memory_order_relaxed) && CutHere()) { dev->cutStale.store(false, std::memory_order_relaxed); dev->cutRefresh(); }   // (first: it may give the space-1 parameters too)
     if (dev->extras) { const UINT gen = dev->extraGen.load(std::memory_order_relaxed); if (extraSeen != gen) { extraSeen = gen; D3D12_GPU_VIRTUAL_ADDRESS a[3]; dev->Extras(a); dev->SetExtras(list, a); } }   // the space-1 parameters (N11_SetExtra): on every list, and again when they change
+    if (dev->cut) {
+        if (!packets) Person(nullptr);
+        const D3D12_GPU_VIRTUAL_ADDRESS a = CutAddress(); if (a != cutSeen) { cutSeen = a; list->SetGraphicsRootConstantBufferView(kRootCut, a); dirtyPipeline = true; } }   // what is cut open: only in the world's own picture (another pipeline for depth-only draws, so that one is looked up again)
+    if (dev->tintOn.load(std::memory_order_relaxed) || tintHere) {
+        const D3D12_GPU_VIRTUAL_ADDRESS a = indexed && !packets && ib && dev->tintFor && dev->tintOn.load(std::memory_order_relaxed) && stage[kPS].shader && stage[kPS].shader->tint && CutHere() ? dev->tintFor(static_cast<ID3D11Buffer*>(ib), ibOffset + (UINT64)drawStart * (ibFormat == DXGI_FORMAT_R32_UINT ? 4 : 2)) : 0;
+        if (!a != !tintHere) dirtyPipeline = true; tintHere = a; if (a) list->SetGraphicsRootConstantBufferView(kRootTint, a);
+    }
+    if (stage[kPS].shader && stage[kPS].shader->exposes && dev->onExposure && !deferred) dev->onExposure();
     static const Stage order[5] = { kVS, kPS, kHS, kDS, kGS };
     {
         // Every resource this draw touches, in the state it needs. All of them when a resource has changed state since
@@ -435,6 +481,85 @@ inline bool Context::PrepareDraw(bool indexed, bool packets)
     if (!packets) { ++rec->draws; ++statDraws; }
     CheckAlive(dev, "end of draw preparation");
     return true;
+}
+
+// What a draw (or the draws of a packet) into the world's picture is made of when what is cut open goes by placed objects: false: draw as ever, with *state; true: in the pieces of
+// objPieces instead. People and creatures never go: for what has bones and stays, the map of heights answers as before; what has bones and is a thing (a flag, a machine) goes with what it hangs on.
+inline bool Context::ObjPieces(const F4GeoDraw* p, bool indexed, UINT draws, const UINT* starts, const UINT* counts, const void* b2, UINT b2Bytes, UINT* state)
+{
+    *state = 0; objPieces.clear(); const ShaderCore* v = stage[kVS].shader; const ShaderCore* pixel = stage[kPS].shader; const D3D12_DEPTH_STENCIL_DESC& ds = (depth ? depth : defaultDepth)->d12;
+    { bool somebody; const UINT s = PersonOf(p, &somebody); if (somebody) { *state = s; return false; } }   // a body, and what hangs on it, is nobody's object: whole, or not in the picture (persons.inl)
+    const auto miss = [&](const void* k, int why) { if (const auto f = dev->objMiss.load(std::memory_order_relaxed)) f(p, k, why, draws, starts, counts); return false; };
+    if (pixel ? !pixel->asks : !ds.DepthEnable || ds.DepthWriteMask != D3D12_DEPTH_WRITE_MASK_ALL) return pixel ? miss(nullptr, 1) : false;   // the lights are drawn with this depth bound too: the sun is nobody's object
+    if (!dev->objFor) return false; if (stage[kGS].shader || topology != D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) return miss(nullptr, 2);
+    const void* key = nullptr; UINT64 byte = 0; const UINT* at = nullptr;
+    if (indexed) { if (!ib) return miss(nullptr, 3); key = static_cast<ID3D11Buffer*>(ib); byte = ibOffset; }
+    else {
+        if (v->pullRow < 0 || !b2 || b2Bytes < (UINT)(v->pullRow + 1) * 16) return miss(nullptr, 3); at = static_cast<const UINT*>(b2) + v->pullRow * 4 + 2; void* view = nullptr; bool named = false;
+        if (p) { for (UINT i = 0; i < p->resCount; ++i) if (p->res[i].stage == 0 && p->res[i].slot == (UINT)v->pullSlot) { view = p->res[i].srv; named = true; } if (!named) view = static_cast<ID3D11ShaderResourceView*>(geo.raw[0][v->pullSlot]); } else view = static_cast<ID3D11ShaderResourceView*>(stage[kVS].srv[v->pullSlot]);
+        key = view; if (!key) return miss(nullptr, 3);
+    }
+    bool split = false; UINT first = 0; bool any = false; const auto known = [v](UINT s) { return v->skinned && !(s & 255) ? 0u : s; };   // the lowest eight bits: how much of it is gone
+    for (UINT i = 0; i < draws; ++i) {
+        if (!counts[i]) continue; const N11ObjPart* q = nullptr; UINT s = 0; const UINT start = starts ? starts[i] : 0, n = dev->objFor(p, key, byte, static_cast<const float*>(b2), at, indexed ? start : 0, counts[i], &q, &s); s = known(s);
+        if (v->skinned) { auto& c = dev->objBones[p ? 0 : 1][v->info.cbMask >> 10 & 1]; c[0].fetch_add(1, std::memory_order_relaxed); if (n || (s & 255)) c[1].fetch_add(1, std::memory_order_relaxed); }
+        if (!n) { if (any && s != first) split = true; if (!any) first = s; any = true; objPieces.push_back({ i, 0, counts[i], s }); }
+        else { split = true; any = true; for (UINT k = 0; k < n; ++k) if (q[k].count) objPieces.push_back({ i, q[k].first, q[k].count, known(q[k].state) }); }
+    }
+    if (split && objPieces.size() > 1500) { split = false; first = 0; miss(key, 4); }   // (more than a chunk of packets holds: such a mesh is left to the map)
+    *state = split ? 0 : first; return split;
+}
+// The vertex constants of a draw once more, with another first index: a piece of a mesh whose vertex shader fetches its indices itself.
+inline D3D12_GPU_VIRTUAL_ADDRESS Context::ObjConstants(const void* b2, UINT bytes, UINT first)
+{
+    D3D12_GPU_VIRTUAL_ADDRESS a = 0; const ShaderCore* v = stage[kVS].shader; unsigned char* c = GeoConstants(b2, bytes, v->info.cbRows[2] * 16, &a); if (c) reinterpret_cast<UINT*>(c)[v->pullRow * 4 + 2] = static_cast<const UINT*>(b2)[v->pullRow * 4 + 2] + first; return c ? a : 0;
+}
+// Out of write-combined memory: a line at a time (SSE 4.1), a tenth of what plain reads take
+inline void FromUpload(void* to, const void* from, UINT bytes)
+{
+    static const bool fast = [] { int r[4]; __cpuid(r, 1); return (r[2] >> 19 & 1) != 0; }(); if (!fast || ((UINT64)from & 15) || (bytes & 15)) { memcpy(to, from, bytes); return; } _mm_mfence(); for (UINT i = 0; i < bytes; i += 16) _mm_store_si128(reinterpret_cast<__m128i*>(static_cast<char*>(to) + i), _mm_stream_load_si128(reinterpret_cast<__m128i*>(const_cast<char*>(static_cast<const char*>(from)) + i)));
+}
+// A plain call (Draw, DrawIndexed), after PrepareDraw. True: it has been drawn, in pieces.
+inline bool Context::ObjDirect(bool indexed, UINT count, UINT start, INT base)
+{
+    ID3D12GraphicsCommandList* list = rec->list.Get(); if (!ObjOn()) { ObjState(0, list); return false; }
+    const Buffer* b = stage[kVS].cb[2]; const void* b2 = b && b->kind == Buffer::kRenamed ? ChunkOf(const_cast<Buffer*>(b)).cpu : nullptr; const UINT bytes = b2 ? b->desc.ByteWidth : 0; UINT state;   // (upload memory: slow to read, so the callee reads little of it)
+    if (!ObjPieces(nullptr, indexed, 1, &start, &count, b2, bytes, &state)) { ObjState(state, list); return false; }
+    alignas(16) unsigned char copy[1024]; const UINT have = bytes < sizeof copy ? bytes : (UINT)sizeof copy; if (!indexed) FromUpload(copy, b2, have);
+    for (const ObjPiece& x : objPieces) { ObjState(x.state, list); if (indexed) { list->DrawIndexedInstanced(x.count, 1, start + x.first, base, 0); continue; } const D3D12_GPU_VIRTUAL_ADDRESS a = ObjConstants(copy, have, x.first); if (!a) continue; list->SetGraphicsRootConstantBufferView(kRootCbBase + 2, a); list->DrawInstanced(x.count, 1, 0, 0); }
+    if (!indexed) list->SetGraphicsRootConstantBufferView(kRootCbBase + 2, stage[kVS].cbAddr[2]); rec->draws += objPieces.size(); return true;
+}
+
+// The draw just made, once more: into the mask an outline is drawn from. What the list has for it is written down; MaskReplay makes it. Not
+// while the pipeline is not there yet (a worker makes it).
+inline void Context::MaskDraw(UINT count, UINT start, INT base, const void* bones, const void* world)
+{
+    if (deferred || !ib || !stage[kPS].shader || !stage[kPS].shader->tint || stage[kHS].shader || stage[kGS].shader || !dev->maskView || !CutHere() || !currentPso) return;
+    if (!bones && !world) { const StageState& v = stage[kVS]; if (v.shader->skinned && v.cb[10]) bones = ChunkOf(v.cb[10]).cpu; else if (v.cb[2]) world = ChunkOf(v.cb[2]).cpu; }   // an ordinary call: from the buffers
+    UINT ref = 0; float at[4]; if (!dev->maskFor(static_cast<ID3D11Buffer*>(ib), ibOffset + (UINT64)start * (ibFormat == DXGI_FORMAT_R32_UINT ? 4 : 2), static_cast<const float*>(bones), static_cast<const float*>(world), &ref, at)) return;
+    const bool skip = psoSkip; ID3D12PipelineState* p = Pipeline(true); psoSkip = skip; if (!p) return;
+    if (maskRec != rec->id) { maskItems.clear(); maskRec = rec->id; } if (maskItems.size() >= 1024) return; maskItems.emplace_back(); MaskItem& m = maskItems.back(); m = {}; m.pso = p; m.ref = ref; m.count = count; m.start = start; m.base = base; m.topology = (UINT)topology; m.samplerGen = rec->samplerGen;
+    for (UINT s = 0; s < 2; ++s) { const StageState& st = stage[s ? kPS : kVS]; const ShaderInfo& in = st.shader->info;
+        for (UINT b = in.cbMask & kRootCbMask; b; b &= b - 1) { unsigned long i; _BitScanForward(&i, b); const UINT slot = RootCbSlot(i); m.cb[s][slot] = st.cbAddr[i] != ~0ull ? st.cbAddr[i] : dev->zeros.gpu; m.cbRoot[s] |= 1u << slot; }
+        if (in.cbMask & ~kRootCbMask) m.cbTable[s] = st.cbTableGpu; if (in.srvCount) m.srvTable[s] = st.srvTableGpu; if (in.samplerCount) m.samplerTable[s] = st.samplerTableGpu; }
+    for (UINT i = 0; i < vbEnd && i < kVbSlots; ++i) if (vb[i]) { D3D12_VERTEX_BUFFER_VIEW& v = m.vb[i]; v.BufferLocation = AddressOf(vb[i]) + vbOffset[i]; v.SizeInBytes = vb[i]->desc.ByteWidth > vbOffset[i] ? vb[i]->desc.ByteWidth - vbOffset[i] : 0; v.StrideInBytes = vbStride[i]; m.vbCount = i + 1; }
+    m.ib.BufferLocation = AddressOf(ib) + ibOffset; m.ib.SizeInBytes = ib->desc.ByteWidth > ibOffset ? ib->desc.ByteWidth - ibOffset : 0; m.ib.Format = ibFormat; m.place = { at[0], at[1], at[2], at[3], viewports[0].MinDepth, viewports[0].MaxDepth };
+}
+// All that was written down, into the mask. The list has our settings afterwards, so everything counts as never set.
+__declspec(noinline) inline void Context::MaskReplay()
+{
+    static thread_local std::vector<MaskItem> items; items.clear(); items.swap(maskItems); DepthStencilView* const m = dev->maskView; if (!m || !rec || !rec->list || maskRec != rec->id) return; ID3D12GraphicsCommandList* list = rec->list.Get(); Unpredicated all(this);
+    const UINT stageWas = prof ? prof->stage : 0; if (prof) { prof->stage = prof->Stage("mask"); ProfDraw(~0u); }
+    ViewRange r = m->range; r.all = false; r.plane0 = 0; r.planeCount = 1; Require(&m->core->r, r, m->core, D3D12_RESOURCE_STATE_DEPTH_WRITE); if (m->core->planes > 1) { r.plane0 = 1; Require(&m->core->r, r, m->core, D3D12_RESOURCE_STATE_DEPTH_WRITE); }
+    if (!graphicsRootSet) list->SetGraphicsRootSignature(dev->rootGraphics.Get()); list->OMSetRenderTargets(0, nullptr, FALSE, &m->handle); const D3D12_RECT whole = { 0, 0, 16384, 16384 }; list->RSSetScissorRects(1, &whole); const MaskItem* was = nullptr;
+    for (const MaskItem& k : items) {
+        if (k.samplerGen != rec->samplerGen) continue;   // its tables lie in a heap this list has left
+        for (UINT s = 0; s < 2; ++s) { for (UINT b = k.cbRoot[s]; b; b &= b - 1) { unsigned long i; _BitScanForward(&i, b); list->SetGraphicsRootConstantBufferView(kRootCbBase + s * kRootCbPerStage + i, k.cb[s][i]); }
+            const UINT64 table[3] = { k.cbTable[s], k.srvTable[s], k.samplerTable[s] }; for (UINT i = 0; i < 3; ++i) if (table[i]) { D3D12_GPU_DESCRIPTOR_HANDLE h; h.ptr = table[i]; list->SetGraphicsRootDescriptorTable(s * 3 + i, h); } }
+        if (!was || was->pso != k.pso) list->SetPipelineState(k.pso); if (!was || was->topology != k.topology) list->IASetPrimitiveTopology((D3D12_PRIMITIVE_TOPOLOGY)k.topology); if (!was || was->ref != k.ref) list->OMSetStencilRef(k.ref); if (!was || memcmp(&was->place, &k.place, sizeof k.place)) list->RSSetViewports(1, &k.place);
+        if (k.vbCount) list->IASetVertexBuffers(0, k.vbCount, k.vb); list->IASetIndexBuffer(&k.ib); list->DrawIndexedInstanced(k.count, 1, k.start, k.base, 0); was = &k;
+    }
+    if (prof) prof->stage = stageWas; const bool compute = computeRootSet; MarkAllDirty(); computeRootSet = compute;   // (the space-1 parameters are set again with the root signature)
 }
 
 inline void Context::PrepareCompute()
@@ -522,6 +647,7 @@ inline void Context::Indirect(UINT kind, ID3D11Buffer* args, UINT offset)
     if (b->kind == Buffer::kRenamed) { const Chunk& c = ChunkOf(b); res = c.page; at = c.offset + offset; }
     else if (b->kind == Buffer::kGpu) { RequireAll(&b->core.r, kBufferRead | D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT); res = b->core.r.res.Get(); at = offset; }
     else return;
+    if (kind != 2) ObjState(0, rec->list.Get());
     if (ID3D12CommandSignature* sig = dev->Indirect(kind)) rec->list->ExecuteIndirect(sig, 1, res, at, nullptr, 0);
     dirtyStates = true;
 }
@@ -616,6 +742,7 @@ inline void STDMETHODCALLTYPE Context::ClearRenderTargetView(ID3D11RenderTargetV
     Note("clear target", v ? (UINT64)static_cast<RenderTargetView*>(v)->format : 0);
     if (!v || FAILED(Open())) return; RenderTargetView* r = static_cast<RenderTargetView*>(v); if (prof) ProfTexture(GpuProf::kClear, r->core);
     Require(&r->core->r, r->range, r->core, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    static const FLOAT black[4] = {}; if (dev->cut && r->core == dev->cutColour.load(std::memory_order_relaxed)) c = black;   // the world's picture while something is cut open: where nothing is left there is nothing, not the colour of a sky
     rec->list->ClearRenderTargetView(r->handle, c, 0, nullptr);
 }
 inline void STDMETHODCALLTYPE Context::ClearDepthStencilView(ID3D11DepthStencilView* v, UINT flags, FLOAT d, UINT8 s)

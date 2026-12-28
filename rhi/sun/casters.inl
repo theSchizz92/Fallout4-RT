@@ -109,7 +109,7 @@ static void LifeFault() { g_life.faults.fetch_add(1, std::memory_order_relaxed);
 extern "C" __declspec(dllexport) void __cdecl F4RHI_GeometryLife(void* geometry, int born)
 {
     if (hitch::g_state.on) InterlockedIncrement64(born ? &hitch::g_state.geometryBorn : &hitch::g_state.geometryGone);   // hitch: what the world was doing in a long frame
-    if (!geometry) return;
+    if (!geometry) return; if (!born) cutobj::Gone(geometry);
     const bool feed = CasterFeedOn();
     if (!born && LifeGuardOn() && scene.on.load(std::memory_order_relaxed)) {   // hitch-s1b: waits for the readers; dead from here on. The event goes in under the same lock (LifeTake takes both at once)
         if (!TryAcquireSRWLockExclusive(&g_life.lock)) { g_life.waited.fetch_add(1, std::memory_order_relaxed); AcquireSRWLockExclusive(&g_life.lock); }

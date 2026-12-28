@@ -65,6 +65,7 @@ static void Log(const char* fmt, ...)
 }
 
 // native mode (rhi/native/n11.cpp)
+extern "C" void N11_MarkExposure(ID3D11PixelShader* toneMap);
 extern "C" HRESULT N11_Create(IDXGIAdapter* adapter, UINT flags, const DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** swapChain, ID3D11Device** device, D3D_FEATURE_LEVEL* level, ID3D11DeviceContext** context);
 extern "C" void N11_SetLog(void (*log)(const char*));
 extern "C" void N11_PsoAlias(unsigned long long original, const void* bytes, size_t size);   // F4RHI_PSOPLAN: a shader created in place of one of the game's
@@ -83,12 +84,32 @@ extern "C" void N11_Trace(int on);
 #include "dlss/f4rr.h"          // >>> F4RHI_DLSS_RR hunk 1 of 8 <<< DLSS Ray Reconstruction and the shared description of the upscaler's inputs (docs/port/dlss_rr.md)
 #include "upscale/f4up.h"   // F4RHI_UPSCALER: AMD FSR and Intel XeSS in the place of DLSS Super Resolution
 #include "rt/rt_cache.h"        // the further bounces from a world-space radiance cache (F4RHI_GI_BOUNCES, F4RHI_GI_CACHE; docs/port/rt_bounces.md)
+#include "classic/covered.h"    // the classic view: where outdoors something is overhead
 #include "rt/rt_restir_gi.h"    // the indirect light with reservoirs in place of rtp::Passes::Gi (F4RHI_GI=restir; docs/port/rt_restir_gi.md)
 #include "rt/rt_thin.h"         // which triangles of a cut-out mesh are thin sheets (F4RHI_RTTRANSMIT; docs/port/rt_transmission.md)
 #include "rt/rt_passes.h"       // soft sun shadows and one-bounce indirect light with their denoiser (F4RHI_SOFTSHADOWS, F4RHI_GI; docs/port/rt_next.md)
 #include "rt/rt_pipboy.h"       // the player's own light in the lamp pass, and as a flashlight (F4RHI_PIPBOYSHADOW, F4RHI_PIPBOYLIGHT_MODE; docs/port/rt_pipboy.md)
 #include "options/options.h"    // the settings store: f4rhi.ini under the environment for the user-facing switches (docs/port/options_menu.md)
 #include "submit_thread.h"      // command lists handed to the queue on a thread of its own (F4RHI_SUBMITTHREAD)
+#include "classic/goways.h"
+#include "classic/inplan.h"
+#include "classic/cutplan.h"
+#include "classic/cutobj.h"
+#include "classic/objsrc.h"
+#pragma push_macro("small")   // (rpcndr.h)
+#undef small
+#include "classic/objplan.h"
+#include "classic/objpieces.h"
+#include "classic/flash.h"        // ... what the card draws of each, and what flashes
+#include "classic/needless.h"
+#include "classic/cutpoint.h"     // ... and whether what a ray has met is still drawn
+#include "classic/singles.h"
+#include "classic/wires.h"
+#pragma pop_macro("small")
+#include <deque>
+#include "classic/meter.h"        // the classic view's own light meter
+#include "classic/persons.h"    // ... and whose a shape without bones is
+#include "classic/view.h"       // the classic mode's camera and hexes as numbers (docs/classic/DESIGN.md)
 #include "hitch.h"              // hitch: where a long frame of the main thread went (F4RHI_HITCH; docs/port/hitches.md)
 #include "rt/rt_gputime.h"      // GPU time of the ray tracing passes from timestamp queries, never waited for (the "gpu time:" log line; docs/port/rt_scale.md)
 extern "C" int N11_GeoBegin(const F4GeoRun* run); extern "C" void N11_GeoDraw(const F4GeoDraw* draw); extern "C" void N11_GeoEnd(); extern "C" void N11_GeoStats(unsigned long long* out); extern "C" void N11_GeoWorkerStats(unsigned long long* out);   // draw packets (native/n11_geo.h)
@@ -102,6 +123,7 @@ static int g_sunMaskPath = 0; static unsigned long long g_sunMaskSoft = 0, g_sun
 static bool g_shotDumped;   // a dump for the shot asked for was made in this frame: the shot is taken of the same one
 static double g_pathSecond = -1;   // the second of the played walk (camera/path.inl; -1: none)
 static char g_shotName[64];   // "shot NAME" in the F4RHI_CONSOLE list: the frame being finished is saved under that name
+static bool g_cutTimed = false; static double g_cutMs = 0;   // only while a `measure&` runs: what the cutaway took of the game's thread this frame
 static int g_sunKind = 0;   // what the game was told about the sun's cascades this frame: 0 not asked, 1 all of them (no answer), 2 accumulated but not drawn, 3 left out (the `measure` entry splits its frames by it)
 static int g_sunPlan = -1;   // F4RHI_SUNCASCADES, or "suncascades N" in the F4RHI_CONSOLE list (test)
 static unsigned long long g_sunAskedAt = 0;   // present index + 1 of the last frame the game asked stage 2
@@ -1306,7 +1328,7 @@ struct Scene {
     // frame thread only
     std::unordered_map<MeshKey, MeshGpu, MeshKeyHash> blas;
     ComPtr<ID3D12Resource> upload, scratch, instanceBuffer, tlas, tlasScratch; unsigned char* uploadAt = nullptr; D3D12_RAYTRACING_INSTANCE_DESC* instanceAt = nullptr;
-    UINT instanceCapacity = 0, liveInstances = 0, listedInstances = 0; UINT64 tlasSize = 0, tlasScratchSize = 0, frame = 0, blasBytes = 0; D3D12_GPU_VIRTUAL_ADDRESS tlasAddress = 0;
+    UINT instanceCapacity = 0, liveInstances = 0, listedInstances = 0; UINT64 tlasSize = 0, tlasScratchSize = 0, frame = 0, blasBytes = 0; D3D12_GPU_VIRTUAL_ADDRESS tlasAddress = 0; UINT64 tlasPresent = 0; float tlasFrom[3] = {}; bool tlasAsked = false;   /* when it was built, and from which place of the world its own space counts; tlasAsked: the g-buffer has traced it since (CutSceneSet) */
     bool transposeRotation = true, usePosAdjust = true, tried = false, ok = false; UINT64 builtForPresent = 0;
     ComPtr<ID3D12RootSignature> root; ComPtr<ID3D12PipelineState> pso;
     // Texture cut-outs (shaders\cutout.hlsli). tiles and tileRequests are guarded by lock, the rest is the frame thread's.
@@ -1327,7 +1349,7 @@ struct Scene {
     ComPtr<ID3D11Texture2D> table11; ComPtr<ID3D12Resource> table12; ComPtr<ID3D11RenderTargetView> tableRtv; ComPtr<ID3D11PixelShader> tablePs;
 };
 static Scene scene;
-static double g_worldInViewMs = 0;      // native mode: when the draw count first said the world is on screen (0: not yet)
+static double g_worldInViewMs = 0;      // when the draw count (over 1200 a frame) or the ray tracing scene (300 objects) first said the world is on screen (0: not yet); tests only
 static UINT64 g_presentIndex = 0;        // counts the game's Present calls
 static int g_viewOn = 0;                 // the debug view shown at Present (0 none)
 
@@ -2020,6 +2042,7 @@ static bool ShapeStill(const void* shape, const void* vtable, UINT verts)
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 static double NowMs() { static LARGE_INTEGER f = {}; if (!f.QuadPart) QueryPerformanceFrequency(&f); LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart * 1000.0 / f.QuadPart; }
+extern "C++" { namespace cutobj { static void Gone(const void* geometry); } }   // classic/cutobj.inl: hears of every shape that is destroyed
 static double g_buildMs = 0, g_maskMs = 0, g_sectionMs[5] = {}; static long g_buildCount = 0, g_maskCount = 0;   // frame thread: time spent recording the scene build, and in the whole shadow pass
 // hitch: what hitch\scene_jobs.inl (included before RayViewBuild) gives the code above it
 namespace scenejobs {
@@ -2448,13 +2471,15 @@ static const void* PipboyRead(bool* third)
         return *(const void* const*)(player + 0xc38);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
-static bool PipboyTagging() { return pip.p.mode > 0 && pip.takenAt && g_presentIndex + 1 - pip.takenAt <= 2; }   // the light was in the pass a frame ago
+static UINT64 g_armAt = 0; static float g_armPlace[3] = {}; static bool g_armBody = false;   // classic/armlight.inl: the last frame a light of ours on the player was in the pass, and where; whether his own body throws a shadow in it (if not, it is left out in the same way)
+static bool PipboyTaken() { return pip.p.mode > 0 && pip.takenAt && g_presentIndex + 1 - pip.takenAt <= 2; }
+static bool PipboyTagging() { return PipboyTaken() || (!g_armBody && g_armAt && g_presentIndex + 1 - g_armAt <= 2); }   // the light was in the pass a frame ago
 // Whether the instance of `geometry` at `at` (world space; null: not known) is the player's own: under one of the
 // player's two roots. Only what is near the light, or near the origin (where the first-person tree lives: its nodes
 // are placed from the player's Location, 0x140ebe600), is looked at.
 static bool PipboyOwn(const void* geometry, const float* at)
 {
-    if (at) { float a = 0, b = 0; for (int k = 0; k < 3; ++k) { const float d = at[k] - pip.world[k]; a += d * d; b += at[k] * at[k]; } if (a > 300.f * 300.f && b > 300.f * 300.f) return false; }
+    if (at) { const float* const near_ = PipboyTaken() ? pip.world : g_armPlace; float a = 0, b = 0; for (int k = 0; k < 3; ++k) { const float d = at[k] - near_[k]; a += d * d; b += at[k] * at[k]; } if (a > 300.f * 300.f && b > 300.f * 300.f) return false; }
     if (!MovedUnderPlayer(geometry)) return false;
     g_pipTagged.fetch_add(1, std::memory_order_relaxed); return true;
 }
@@ -2900,6 +2925,8 @@ static void MarkThin(const MeshCpu& m, std::vector<UINT>& attr)
     scene.thinTris += n; scene.thinTrisOf += tris;
 }
 
+namespace gamemenu { static void Frame(); static void Test(); } extern "C" { namespace tint { static void Fill(bool on); } namespace armlight { static void Frame(bool on); static bool Console(const char* c); static const void* Key(); static float Size(); static bool Lit(); static UINT Append(rtp::Light* lights, UINT n, UINT room, const float* posAdjust, std::vector<const void*>* keys); } }   // classic/gamemenu.inl, classic/tint.inl
+extern "C++" { namespace combat { static void Frame(); static bool Console(const char* c); static void Input(void* events); static void Draw(IDXGISwapChain* chain, int background); } namespace classic { static void Frame(); static bool Console(const char* c); static bool On(); static bool NoHaze(); } namespace world { static void Frame(); static void Level(int way); static void Walls(int n); static void SmallRoof(int v); static void Cut(const char* what, float v); static void Room(float h); static void Spread(); static void Inside(int); } namespace visibility { static void Frame(bool on); static bool Console(const char* c); } namespace ground { static void Take(ID3D11Texture2D* depth, UINT rw, UINT rh); static void Draw(IDXGISwapChain* chain, int background); } namespace hexmove { static void Frame(); static void Event(char* e, bool turning); static bool Console(const char* c); } namespace floattext { static void Frame(); static void Sample(); static bool Console(const char* c); static void Say(void* actor, const char* utf8, unsigned rgb, float seconds); static void Hud(int line, const char* utf8, unsigned rgb); } namespace aimed { static bool Console(const char* c); static void Frame(); } namespace outline { static void Frame(void* rendererData, void* renderTargetManager); static bool Console(const char* c); } }   // classic/camera.inl, classic/floattext.inl
 #include "sun/casters.inl"   // the caster feed (F4RHI_CASTERS): CasterFeed, CasterFeedLanded, CasterFeedActive, F4RHI_GeometryLife
 #include "sun/lodcensus.inl" // F4RHI_LODCENSUS=1: a count of the distant-LOD shapes (log only): LodCensus
 #include "sun/lodcasters.inl" // F4RHI_LODCASTERS=1: the LOD stand-in shapes as casters for the sun's rays: LodCasters; F4RHI_LODDIST: export F4RHI_LodDistances
@@ -3368,16 +3395,17 @@ static void RayViewBuild(const RayViewArgs& a)
         if (ok) {
             D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC b = {}; b.Inputs = in;
             b.DestAccelerationStructureData = scene.tlas->GetGPUVirtualAddress(); b.ScratchAccelerationStructureData = scene.tlasScratch->GetGPUVirtualAddress();
+            if (scene.tlasAsked) { scene.tlasAsked = false; D3D12_RESOURCE_BARRIER u[2] = {}; u[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; u[1].Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING; rt.list->ResourceBarrier(2, u); }   // this frame's g-buffer has read the one that is built over now (a UAV barrier alone does not hold draws and builds apart on every card: classic\objid\backs_test.cpp)
             rt.list->BuildRaytracingAccelerationStructure(&b, 0, nullptr);
             D3D12_RESOURCE_BARRIER u = {}; u.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; u.UAV.pResource = scene.tlas.Get(); rt.list->ResourceBarrier(1, &u);
-            scene.tlasAddress = scene.tlas->GetGPUVirtualAddress();
+            scene.tlasAddress = scene.tlas->GetGPUVirtualAddress(); scene.tlasPresent = g_presentIndex; for (int i = 0; i < 3; ++i) scene.tlasFrom[i] = scene.usePosAdjust ? a.posAdjust[i] : 0;
         }
     }
     g_sectionMs[4] += NowMs() - tSection; g_cost[6] += NowMs() - tSection;
     hsBuild.To(hitch::kRtFree);   // hitch
     if (scenejobs::SweepMs() > 0) scenejobs::SweepStep();   // hitch: F4RHI_SWEEPMS, some of the listed structures freed each frame
     { static bool inWorld = false;   // a line for test scripts: the world (not the menu's few objects, not a loading screen) is being traced
-      if (!inWorld && n >= 300) { inWorld = true; Log("world: in view (%u objects in the ray tracing scene)", n); } else if (inWorld && n < 50) { inWorld = false; Log("world: out of view"); } }
+      if (!inWorld && n >= 300) { inWorld = true; if (!g_worldInViewMs) g_worldInViewMs = NowMs(); Log("world: in view (%u objects in the ray tracing scene)", n); } else if (inWorld && n < 50) { inWorld = false; Log("world: out of view"); } }
     // meshes the game has not registered for a while are dropped (it may have freed them)
     if (scene.frame % 300 == 0) {
         LifeRead lifeSweep;   // hitch-s1b: for the flattened shapes below; taken before the scene's lock, as the feed takes them
@@ -4073,6 +4101,7 @@ namespace fovopt { static void Tick(); }      // F4RHI_FOV_FIRST, F4RHI_FOV_THIR
 namespace fargrass { static void Tick(); }   // F4RHI_GRASS_FAR: grass/far_grass.inl
 extern "C++" { namespace campath { static void Tick(); static void Counter(const game::RendererData* rd); static bool WalkTo(const char* s); static bool Holding(); } }   // F4RHI_PATH, F4RHI_COUNTER: camera/path.inl
 static void TexRangeTick(); static void VramTick();   // F4RHI_TEX_RANGE and F4RHI_VRAM_MB, further down
+extern "C++" { namespace meter { static bool Console(const char* c); } namespace roomthings { static bool Ready(int* things); } namespace cutobj { static void Frame(); } namespace byobjects { static void Frame(); static bool LogConsole(const char* c); static bool LogStopped(); static bool LogHolds(); } namespace persons { static void Frame(); static bool Console(const char* c); } namespace parts { static bool Console(const char* c); static void Begin(); static void End(const char* name, size_t frames); } } namespace objcut { static void Asked(double* ms, unsigned long long* frames); } namespace cutaway { static void Frame(void* rendererData, void* renderTargetManager); }   // F4RHI_CUT_TEST and the classic mode: classic/cutaway.inl
 #include "cull/f4cull_glue.inl"   // F4RHI_CullBatch, F4RHI_CullEnd, F4RHI_CullMark; CullFrame, CullKeepApply
 
 extern "C++" {   // hitch
@@ -4085,11 +4114,12 @@ namespace hitchrep { size_t ScenePending() { return scenejobs::g_waiting + (scen
 #include "hitch/umbra_query.inl"    // the game's Umbra visibility query: F4RHI_UMBRA_STATS / _NOSHADOW / _EARLY / _JOBS, export F4RHI_Umbra
 }
 
+
 static void PostScalePresent();   // dlss/menu_scale.inl (F4RHI_POSTSCALE, F4RHI_PIPBOYSCALE): a bracket that was left open
 __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* renderTargetManager, void* mainContext)
 {
     joblog::FrameMark jobFrame; hitchrep::Frame(); hitch::Scope hsFrame(hitch::kDllOther);   // hitch: the frame's line, then this function's own time
-    scenejobs::FeedArm(); loadhold::Frame(); gameload::Frame(); FogTick(); ColourTick(); VramTick(); TexRangeTick(); fargrass::Tick(); fovopt::Tick(); campath::Tick();   // hitch
+    scenejobs::FeedArm(); loadhold::Frame(); gameload::Frame(); FogTick(); ColourTick(); VramTick(); TexRangeTick(); fargrass::Tick(); fovopt::Tick(); campath::Tick(); classic::Frame();   // hitch
     { static bool profAsked = false; if (!profAsked && OnMainThread()) { profAsked = true; if (EnvIs("F4RHI_PROFILE", "1")) prof::Start(); } }
     { static bool stacksAsked = false; if (!stacksAsked) { stacksAsked = true; char t[16]; if (GetEnvironmentVariableA("F4RHI_STACKS", t, sizeof t) && atoi(t) > 0) prof::StartStacks(atoi(t)); } }
     static int on = 0; static bool wasDown = false, said = false, envRead = false;
@@ -4119,6 +4149,8 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
             if (rd->renderWindow[0].swapChainRenderTarget.texture) N11_GpuProfLabel(rd->renderWindow[0].swapChainRenderTarget.texture, "RT0 back buffer");
         }
     }
+    gamemenu::Frame(); visibility::Frame(classic::On()); { hitch::Scope hsMap(hitch::kCutMap); const double t = g_cutTimed ? NowMs() : 0; if (classic::On()) world::Frame(); if (g_cutTimed) g_cutMs = NowMs() - t; } { hitch::Scope hsClassic(hitch::kClassic); hexmove::Frame(); floattext::Frame(); tint::Fill(classic::On()); armlight::Frame(classic::On()); aimed::Frame(); outline::Frame(rendererData, renderTargetManager); }
+    { hitch::Scope hsCut(hitch::kCutThings); const double t = g_cutTimed ? NowMs() : 0; cutobj::Frame(); persons::Frame(); hsCut.To(hitch::kCutPlan, 1); byobjects::Frame(); cutaway::Frame(rendererData, renderTargetManager); if (g_cutTimed) g_cutMs += NowMs() - t; }
     cullglue::CullFrame(rendererData, renderTargetManager);   // F4RHI_CULL: the frame's test if the game gave no mark, the log line
     if (OnMainThread()) {   // game speed (check P8): the application timer's real delta (exe+0x5b5b6d4, seconds) summed per present of the main thread, against the performance counter
         static double game = 0, wallStart = 0; static int n = 0; double nowMs = NowMs(); if (!wallStart) wallStart = nowMs;
@@ -4206,20 +4238,27 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
                 else if (shots && at2 == 2 && t > 6500) { at2 = 3; strcpy_s(g_shotName, "menu_full"); }
                 else if (shots && at2 == 3 && t > 7500) { at2 = 4; Log("menu shots: done"); }
             }
-            if (state == 1 && loaded && now - loadedAt > 8000) { int n = run(menu); menuAt = now; state = text[0] ? 2 : 3; Log("console: ran %d command(s) from F4RHI_CONSOLE_MENU", n); }
+            {   // F4RHI_FIRSTSHOTS=1 (test): what is seen 1 s and 5 s after the first arrival, before the list has set anything: two pictures, and the lists of what is gone (f4rhi_gone_1.txt, _5.txt)
+                static const bool first = EnvIs("F4RHI_FIRSTSHOTS", "1"); static int at3 = 0; const double t = first && g_worldInViewMs ? now - g_worldInViewMs : 0;
+                if (t > (at3 ? 5000 : 1000) && at3 < 2) { char c[24]; sprintf_s(c, "classic objgone %d", at3 ? 5 : 1); run(c); strcpy_s(g_shotName, at3 ? "quick_first_5" : "quick_first_1"); ++at3; }
+            }
+            if (state == 1 && loaded && now - loadedAt > 8000) { int n = run(menu); menuAt = now; state = text[0] ? 2 : 3; Log("console: ran %d command(s) from F4RHI_CONSOLE_MENU; the list for the world has %zu characters", n, strlen(text)); }
             else if (state == 2 && loaded) {
                 unsigned char v = dt > 8.0; slow += v - ring[at]; ring[at] = v; at = (at + 1) % 300;
                 // F4RHI_CONSOLE_AFTER=N (test): start N seconds after the menu commands whatever the frame times are (outside native mode a fast card stays under 8 ms in the world)
                 static double after = -1; if (after < 0) { char e[16]; after = GetEnvironmentVariableA("F4RHI_CONSOLE_AFTER", e, sizeof e) ? atof(e) * 1000 : 0; }
                 if ((slow >= 200 || (g_worldInViewMs && now - g_worldInViewMs > 4000) || (after > 0 && menuAt && now - menuAt > after)) && now - menuAt > 15000) { state = 4; Log("console: ran 0 command(s) from F4RHI_CONSOLE (in the world): starting"); }
+                else if (menuAt && now - menuAt > 25000) { static bool said = false; if (!said) { said = true; Log("console: the list of F4RHI_CONSOLE (%zu characters) has not begun: %d of 300 frames were slow, the world has been in view for %.1f s", strlen(text), slow, g_worldInViewMs ? (now - g_worldInViewMs) / 1000 : 0.0); } }
             }
         }
         if (state == 4 && OnMainThread()) {   // the list, one entry at a time; "wait N" holds the rest back N seconds
             // Entries of the list that are not console commands (all count frames of the main thread only, so loading screens, which another thread draws, do not count):
             //   wait N           the rest is held back N seconds
             //   settle           held back until the draw count of five half-second stretches in a row is over 100 a frame and within 3% (30 s at most): the cell is loaded and shown
+            //   things N         held back until the single things of a true interior are worked out (roomthings.inl), N seconds at most; the log says how long it took
             //   shot NAME        this frame is saved as f4rhi_shots\NAME_nn.bmp
             //   measure NAME N   frame times and draw counts over the next N seconds go to the log under NAME; the rest is held back meanwhile
+            //   measure& NAME N  the same, and the rest goes on (a walk with several goals); besides, how he went and what the cutaway takes of the game's thread
             static char* next = text; static double holdUntil = 0, clock = 0, prev = 0; double real = NowMs(), dtReal = prev ? real - prev : 0; clock += dtReal < 100 ? dtReal : 100; prev = real; double now = clock; char* exe = reinterpret_cast<char*>(GetModuleHandleA(nullptr));   // a clock that stands still while the main thread is busy loading
             static UINT64 drawsWas = 0; UINT64 drawsNow = g.mode == 3 ? N11_Draws() : 0; double frameDraws = (double)(drawsNow - drawsWas); drawsWas = drawsNow;
             static bool settling = false; static int winN = 0, good = 0; static double winSum = 0, winPrev = 0, settleEnd = 0;
@@ -4251,10 +4290,10 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
                         } }
                 }
             }
-            static struct { bool on; char name[64]; double until; std::vector<float> ms; std::vector<unsigned char> kind; unsigned long long geo[4], stateOnly; long late; double lateMs; } meas;
+            static struct { bool on; char name[64]; double until; std::vector<float> ms; std::vector<unsigned char> kind; unsigned long long geo[4], stateOnly; long late; double lateMs; bool goesOn; std::vector<float> cut, at; double asked; unsigned long long askedN; } meas;   // cut: the cutaway's part of the game's thread, a frame; at: where he was, x y z
             const int sunKind = g_sunKind; g_sunKind = 0;
             if (meas.on) {
-                meas.ms.push_back((float)dtReal); meas.kind.push_back((unsigned char)sunKind);
+                meas.ms.push_back((float)dtReal); meas.kind.push_back((unsigned char)sunKind); if (meas.goesOn) { float p[8] = {}; ReadPlayerPlace(p); meas.at.insert(meas.at.end(), p + 4, p + 7); meas.cut.push_back((float)g_cutMs); }
                 if (now >= meas.until && !meas.ms.empty()) {
                     meas.on = false; std::vector<float> s = meas.ms; std::sort(s.begin(), s.end()); double sum = 0; for (float v : s) sum += v; size_t n = s.size();
                     unsigned long long q[4] = {}; if (g.mode == 3) N11_GeoStats(q); double f = (double)n;
@@ -4267,13 +4306,25 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
                         if (any) Log("measure %s: by the sun's cascades on the frame, frames / average ms / frames over 1.5 x the median: all drawn %zu / %.2f / %zu; accumulated but not drawn %zu / %.2f / %zu; left out %zu / %.2f / %zu; not asked %zu / %.2f / %zu",
                             meas.name, kn[1], kn[1] ? ks[1] / kn[1] : 0, kslow[1], kn[2], kn[2] ? ks[2] / kn[2] : 0, kslow[2], kn[3], kn[3] ? ks[3] / kn[3] : 0, kslow[3], kn[0], kn[0] ? ks[0] / kn[0] : 0, kslow[0]);
                     }
+                    if (g_cutTimed = false; meas.goesOn) {   // the frames on which he was on his way (over 60 units a second, looked at over ten frames), how far he came, and what the cutaway took of the game's thread
+                        const auto pct = [](std::vector<float> v, double k) { if (v.empty()) return 0.f; std::sort(v.begin(), v.end()); return v[(std::min)(v.size() - 1, (size_t)(v.size() * k))]; };
+                        std::vector<float> way, cutWay; double far_ = 0, clock_ = 0, stop = 0, stopped = 0, cutSum = 0; std::vector<double> at_(n); bool began = false;
+                        for (size_t i = 0; i < n; ++i) { clock_ += meas.ms[i]; at_[i] = clock_; cutSum += meas.cut[i]; const float* p = &meas.at[i * 3]; if (i) far_ += sqrt((double)(p[0] - p[-3]) * (p[0] - p[-3]) + (double)(p[1] - p[-2]) * (p[1] - p[-2]) + (double)(p[2] - p[-1]) * (p[2] - p[-1]));
+                            if (i < 10) continue; const float* o = &meas.at[(i - 10) * 3]; const bool goes = hypot(p[0] - o[0], p[1] - o[1]) / (at_[i] - at_[i - 10]) * 1000 > 60;
+                            if (goes) { way.push_back(meas.ms[i]); cutWay.push_back(meas.cut[i]); if (began) stopped = (std::max)(stopped, stop); began = true; stop = 0; } else stop += meas.ms[i]; }
+                        double asked = 0; unsigned long long askedN = 0; objcut::Asked(&asked, &askedN);
+                        Log("measure %s: on his way %zu frames, median %.2f ms, 99th %.2f ms, worst %.2f ms; he went %.0f units, the longest stop %.2f s", meas.name, way.size(), pct(way, 0.5), pct(way, 0.99), pct(way, 1), far_, stopped / 1000);
+                        Log("measure %s: the game's thread, the cutaway alone: average %.4f ms, median %.4f, 99th %.4f, worst %.4f; on his way median %.4f, 99th %.4f, worst %.4f; its answers to the draws besides: %.4f ms a frame", meas.name, cutSum / n, pct(meas.cut, 0.5), pct(meas.cut, 0.99), pct(meas.cut, 1), pct(cutWay, 0.5), pct(cutWay, 0.99), pct(cutWay, 1), askedN > meas.askedN ? (asked - meas.asked) / (askedN - meas.askedN) : 0.0); parts::End(meas.name, n);
+                    }
                     PROCESS_MEMORY_COUNTERS_EX pm = {}; pm.cb = sizeof pm; if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pm), sizeof pm)) Log("measure %s: process private bytes %.0f MB, working set %.0f MB", meas.name, pm.PrivateUsage / 1048576.0, pm.WorkingSetSize / 1048576.0);
                 }
             }
             static double profUntil = 0; if (profUntil && now >= profUntil) { profUntil = 0; prof::ask = 2; }
-            while (state == 4 && now >= holdUntil && !settling && !waitLoad && !meas.on && !BurstOn() && !g_shotName[0] && !campath::Holding()) {   // (a shot waits a few frames for its jitter step: the list waits with it)
+            static double thingsFrom = 0, thingsCap = 0, thingsSince = 0, thingsWorst = 0; static int thingsFrames = 0, thingsLong = 0; if (thingsCap) { int things = 0; ++thingsFrames; if (dtReal > thingsWorst) thingsWorst = dtReal; if (dtReal > 30) ++thingsLong; if (!roomthings::Ready(&things)) thingsSince = 0; else if (!thingsSince) thingsSince = real; const bool ok = thingsSince && real - thingsSince > 1200; if (ok || real > thingsCap) { Log("console: things: %s %.1f s after the word (%d things); frames meanwhile and 1.2 s after: %d, the longest %.1f ms, %d over 30 ms", ok ? "ready" : "NOT READY, gave up", ((ok ? thingsSince : real) - thingsFrom) / 1000, things, thingsFrames, thingsWorst, thingsLong); thingsCap = 0; } }
+            while (state == 4 && (now >= holdUntil || byobjects::LogStopped()) && !settling && !waitLoad && !thingsCap && (!meas.on || meas.goesOn) && !BurstOn() && !g_shotName[0] && !campath::Holding() && !byobjects::LogHolds()) {   // (a shot waits a few frames for its jitter step: the list waits with it)
                 if (!next || !*next) { state = 3; Log("console: list finished"); break; }
                 char* bar = strchr(next, '|'); if (bar) *bar = 0; char* c = next; next = bar ? bar + 1 : nullptr;
+                if (byobjects::LogStopped() && strncmp(c, "classic cutlog", 14)) { holdUntil = 0; continue; }   // (tests: a walk that has ended early: classic/cutlog.inl)
                 if (!strncmp(c, "wait ", 5)) holdUntil = now + atof(c + 5) * 1000;
                 else if (!strcmp(c, "settle") || !strncmp(c, "settle ", 7)) { const double settleCap = c[6] && atof(c + 7) > 0 ? atof(c + 7) : 30; if (g.mode == 3) { settling = true; winN = good = 0; winSum = winPrev = 0; settleEnd = now + settleCap * 1000;   /* "settle N": gives up after N seconds instead of 30 */ settleFrom = real; awayMs = 0; trailAt = 0; settleMs.clear(); settleTrail[0] = 0; } else holdUntil = now + 5000; }
                 else if (!strncmp(c, "walk ", 5)) { if (!campath::WalkTo(c + 5)) Log("console: walk %s: no recorded walk is played (F4RHI_PATH=play)", c + 5); }   // camera/path.inl: the played walk stands still at that second ("walk go": on)
@@ -4290,12 +4341,15 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
                 else if (!strncmp(c, "env ", 4)) { char* eq = strchr(c, '='); if (eq) { *eq = 0; SetEnvironmentVariableA(c + 4, eq + 1); Log("console: env %s=%s", c + 4, eq + 1); } }   // test: a tuning switch that is read again while the game runs
                 else if (!strncmp(c, "opt ", 4)) {   // test: "opt F4RHI_NAME=VALUE": a live option changed for this run as the menu would, without writing f4rhi.ini
                     char* eq = strchr(c + 4, '='); if (eq) { *eq = 0; SetEnvironmentVariableA(c + 4, eq + 1); const bool took = OptionApply(0, c + 4, eq + 1); Log("console: opt %s = %s%s", c + 4, eq + 1, took ? "" : " (not a live option)"); } }
+                else if (!strcmp(c, "pagetest")) gamemenu::Test();
                 else if (!strcmp(c, "pausemenu")) { reinterpret_cast<void (*)()>(exe + 0xb7f980)(); Log("console: pausemenu: PauseMenu::TogglePauseMenu called (the menu opens, or closes when it is up, at the next processing of the interface's messages)"); }   // test: the pause menu without the keyboard (F4RHI_MENUSCALE)
+                else if (!strncmp(c, "things ", 7)) { thingsFrom = real; thingsSince = thingsWorst = 0; thingsFrames = thingsLong = 0; thingsCap = real + (std::max)(1.0, atof(c + 7)) * 1000; }
                 else if (!strcmp(c, "loaded")) { waitLoad = true; waitLoadEnd = real + 15000; }   // (a load shorter than a second is not seen: after 15 s the list goes on)
                 else if (!strncmp(c, "dlssdump", 8)) { strncpy_s(g_dlssDump, c[8] == ' ' ? c + 9 : "dlss", _TRUNCATE); }   // DLSS's inputs of the next frame as pictures (F4RHI_DlssGame)
                 else if (!strncmp(c, "profile ", 8)) { char* sp = strrchr(c, ' '); double secs = sp > c + 8 ? atof(sp + 1) : 10; if (sp > c + 8) *sp = 0; strncpy_s(prof::label, c + 8, _TRUNCATE); prof::ask = 1; profUntil = now + secs * 1000; holdUntil = profUntil; }
                 else if (!strncmp(c, "geo ", 4)) { g_geoHold = atoi(c + 4) == 0; Log("console: draw packets %s", g_geoHold ? "refused from here on" : "taken again"); }
                 else if (!strncmp(c, "split ", 6)) { g_geoSplit = atoi(c + 6); Log("console: draw packets split after %d textures or views", g_geoSplit); }
+                else if (!strncmp(c, "classic ", 8)) { if (!meter::Console(c + 8) && !armlight::Console(c + 8) && !floattext::Console(c + 8) && !aimed::Console(c + 8) && !outline::Console(c + 8) && !visibility::Console(c + 8) && !byobjects::LogConsole(c + 8) && !persons::Console(c + 8) && !parts::Console(c + 8)) classic::Console(c + 8); }
                 else if (!strncmp(c, "turn ", 5)) holdUntil = now + cullglue::TurnStart(c + 5) * 1000;   // turn FROM TO SECONDS: player.setangle z every frame (culling tests)
                 else if (!strcmp(c, "feedtrace")) scenejobs::g_feedMarkCount = 0;   // hitch\scene_jobs.inl
                 else if (!strncmp(c, "spin ", 5)) cullglue::TurnStart(c + 5);   // the same turn, and the list goes on at once ("spin 0 360 6|measure NAME 6")
@@ -4333,7 +4387,7 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
                     }).detach();
                 }
                 else if (!strncmp(c, "lightcensus", 11)) { strncpy_s(g_lightCensusName, c[11] == ' ' ? c + 12 : "", _TRUNCATE); g_lightCensusAsk = 1; Log("console: lightcensus %s (the next frame the lamps' pass runs)", g_lightCensusName); }   // docs/port/rt_lights.md 8
-                else if (!strncmp(c, "measure ", 8)) { char* sp = strrchr(c, ' '); double secs = sp > c + 8 ? atof(sp + 1) : 5; if (sp > c + 8) *sp = 0; strncpy_s(meas.name, c + 8, _TRUNCATE); meas.ms.clear(); meas.kind.clear(); meas.until = now + secs * 1000; meas.on = true; memset(meas.geo, 0, sizeof meas.geo); if (g.mode == 3) N11_GeoStats(meas.geo); meas.stateOnly = g_geoStateOnly; meas.late = scenejobs::g_feed.onFrameThread.load(); meas.lateMs = scenejobs::g_feed.lateSum; }
+                else if (!strncmp(c, "measure ", 8) || !strncmp(c, "measure& ", 9)) { g_cutTimed = meas.goesOn = c[7] == '&'; g_cutMs = 0; if (meas.goesOn) { ++c; meas.cut.clear(); meas.at.clear(); objcut::Asked(&meas.asked, &meas.askedN); parts::Begin(); } char* sp = strrchr(c, ' '); double secs = sp > c + 8 ? atof(sp + 1) : 5; if (sp > c + 8) *sp = 0; strncpy_s(meas.name, c + 8, _TRUNCATE); meas.ms.clear(); meas.kind.clear(); meas.until = now + secs * 1000; meas.on = true; memset(meas.geo, 0, sizeof meas.geo); if (g.mode == 3) N11_GeoStats(meas.geo); meas.stateOnly = g_geoStateOnly; meas.late = scenejobs::g_feed.onFrameThread.load(); meas.lateMs = scenejobs::g_feed.lateSum; }
                 else if (*c) { reinterpret_cast<void (*)(const char*)>(exe + 0x125b4a0)(c); Log("console: %s", c); if (g_frameList) { fprintf(g_frameList, "# %s\n", c); fflush(g_frameList); } }
             }
         }
@@ -4559,12 +4613,23 @@ static void FwdClear()
     if (!fw.set || GetCurrentThreadId() != fw.thread) return;   // N11_SetExtra belongs to the drawing thread
     fw.set = false; ++fw.clears; for (unsigned i = 0; i < 3; ++i) N11_SetExtra(i, 0);
 }
+// What is cut open in true interiors asks the scene whether something is before the back of a wall (classic\cut.hlsli, F4CutBack). The g-buffer is drawn before this frame's scene is built: it gets the last one, which the
+// graphics card has still whole (what a structure was made of is given back two frames later), with a block of constants of its own: where the player's feet are in it, and flag 128. Flag 1 stays off: nobody else traces by it.
+// Called from the layer inside the first draw of the world's camera (cutaway::Refresh). Without a scene of the frame before: nothing, and the shader leaves the strips out.
+static void CutSceneSet(const float* feet)
+{
+    static UINT64 at = ~0ull; if (at == g_presentIndex) return; at = g_presentIndex;
+    if (!FwdOn() || !scene.tlasAddress || g_presentIndex - scene.tlasPresent > 1) { FwdClear(); return; }
+    fwd::Constants c = {}; for (int i = 0; i < 3; ++i) c.toSun[i] = feet[i] - scene.tlasFrom[i]; c.flags = 128;
+    const UINT block = fw.next++ % kFwdBlocks; memcpy(fw.at + block * 256, &c, sizeof c); N11_SetExtra(fwd::SLOT_SCENE, scene.tlasAddress); N11_SetExtra(fwd::SLOT_INSTANCES, 0); N11_SetExtra(fwd::SLOT_CONSTANTS, fw.ring->GetGPUVirtualAddress() + block * 256);
+    fw.set = true; fw.thread = GetCurrentThreadId(); scene.tlasAsked = true; static bool said = false; if (!said) { said = true; Log("cut: the backs of walls ask the scene what is before them"); }
+}
 // F4RHI_FOG_FAR (live; 1: the game's fog): outdoors, how much of the game's distance fog is kept. Every shader takes the fog
 // from six rows of the per-frame constant buffer (47 rows; Renderer::SetPerFrameConstants 0x141d11160, rows 41 to 46), so
 // they are changed there, on the way to the card (N11_SetConstantsHook). Fog = min(limit, t^power) with t = distance x
 // row41.x - row41.z; the weather's limit (row43.w) holds up to t = 0.75 only and rises to all fog at t = 1, which is what
 // bleaches the far city: the fog's far end is moved out, t x F4RHI_FOG_FAR, and the weather keeps its colours and limit.
-extern "C" void N11_SetConstantsHook(unsigned bytes, void (*hook)(void*));
+extern "C" void N11_SetConstantsHook(unsigned bytes, void (*hook)(void*)); extern "C" void N11_CutStale();
 // F4RHI_FOG_BRIGHT (live; 1: the game's): outdoors, the brightness of the fog's own colours (rows 42 to 45, near and far, low and
 // high), whatever the weather makes them; how thick the fog is stays as it is.
 static float g_fogFar = 1, g_fogBright = 1;
@@ -4574,6 +4639,8 @@ static float g_air = 0, g_airFog[24]; static UINT64 g_airFogAt = 0;
 static void FogConstants(void* data)
 {
     static const unsigned char* const interior = reinterpret_cast<const unsigned char*>(GetModuleHandleA(nullptr)) + 0x6721bc4;
+    N11_CutStale();   // a camera was set: what is cut open is worked out again from it (classic\cutaway.inl)
+    if (classic::NoHaze()) { float* f = static_cast<float*>(data) + 41 * 4; f[0] = f[2] = 0; return; }   // seen from so far away the fog between the camera and the player would only hide him
     if (g_fogFar >= 0.999f && g_fogBright == 1 && !(g_air > 0)) return; __try { if (*interior) return; } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
     float* range = static_cast<float*>(data) + 41 * 4; const float x = range[0], z = range[2];
     if (g_air > 0 && x > 0) { memcpy(g_airFog, range, sizeof g_airFog); for (int row = 1; row <= 4; ++row) for (int i = 0; i < 3; ++i) g_airFog[row * 4 + i] *= g_fogBright; g_airFogAt = g_presentIndex + 1; }
@@ -5515,6 +5582,15 @@ static int GiIndoors()
     char e[16]; at = g_presentIndex; const int now = f4opt::Env("F4RHI_GI_INDOORS", e, sizeof e) ? atoi(e) : 0; const int n = now < 0 || now > 2 ? 0 : now;
     if (n != v) Log("rt passes: indoor light bounces (F4RHI_GI_INDOORS): %s", n == 0 ? "one" : n == 1 ? "every bounce" : "every bounce, the bounced part brightened"); return v = n;
 }
+// F4RHI_CLASSIC_BOUNCES (live; 0 is the default): the classic view, outdoors: the light that falls into a building through its windows, doors and holes, and that of its lamps, bounces on in there as often as
+// it does (the cache); 0: once, and further only by way of what last frame's picture shows, which the ceilings and walls cut away are not in; 2: what the further bounces bring times 3 (F4RHI_CLASSIC_BOUNCES_BRIGHT). Nothing is added: no source, no light.
+// Only where something is overhead (classic\\covered.h): the street's shade stays as it is. The ray scene has the whole building, whatever is cut away in the picture.
+static int ClassicBounces()
+{
+    static int v = -1; static UINT64 at = 0; if (v < 0 || g_presentIndex - at >= 30) { char e[16]; at = g_presentIndex; rn.debugGi = f4opt::Env("F4RHI_GI_DEBUG", e, sizeof e) && !strcmp(e, "1"); int n = f4opt::Env("F4RHI_CLASSIC_BOUNCES", e, sizeof e) ? atoi(e) : 0; if (n < 0 || n > 2) n = 0; if (n != v) Log("rt passes: classic view, buildings outdoors (F4RHI_CLASSIC_BOUNCES): %s", n == 0 ? "one bounce" : n == 1 ? "every bounce" : "every bounce, the further ones brighter"); v = n; }
+    return covered::now.any && g_presentIndex - covered::now.at <= 2 ? v : 0;
+}
+static float ClassicBright() { static float v = 3; static UINT64 at = 0; if (g_presentIndex - at >= 30) { char e[16]; at = g_presentIndex; const float f = f4opt::Env("F4RHI_CLASSIC_BOUNCES_BRIGHT", e, sizeof e) ? (float)atof(e) : 3.0f; v = f >= 1 && f <= 10 ? f : 3.0f; } return v; }   // F4RHI_CLASSIC_BOUNCES=2: the further bounces times this (live, 3)
 static float GiIndoorsBright() { static const float v = [] { char e[16]; const float f = GetEnvironmentVariableA("F4RHI_GI_INDOORS_BRIGHT", e, sizeof e) ? (float)atof(e) : 2.0f; return f >= 1 && f <= 10 ? f : 2.0f; }(); return v; }
 // The world's local lights for the indirect light's hits (docs/port/rt_next.md 4.4; offsets from the decompiled source,
 // none compared with the running game yet). ShadowSceneNode (the pointer at 0x146721b70): BSTArray<BSLight*> at +0x158
@@ -5564,7 +5640,7 @@ static int ReadLights(rtp::Light* out, const float* posAdjust, int mode, long* b
                                   if (e >= 0 && e < 128 && c > -1 && c < 1) { l.flags |= rtp::LIGHT_SPOT; l.exponent = e < 1 ? 1.0f : e; l.cosOuter = c; } }
                 if (*(const unsigned char*)(bl + 0x179)) l.flags |= rtp::LIGHT_FLAT;
                 if (!list && mode == 3) l.flags |= rtp::LIGHT_NOSHADOW;
-                if (bl == pip.light && PipboyTagging()) {   // F4RHI_PIPBOYSHADOW: the player's own light where the lamp pass has it, and its flashlight cone (the game's cone formula stands in for the pass's)
+                if (bl == pip.light && PipboyTaken()) {   // F4RHI_PIPBOYSHADOW: the player's own light where the lamp pass has it, and its flashlight cone (the game's cone formula stands in for the pass's)
                     for (int k = 0; k < 3; ++k) l.pos[k] = pip.placed[k] - posAdjust[k];
                     if (pip.torch && !(l.flags & (rtp::LIGHT_SPOT | rtp::LIGHT_HEMI))) { l.flags |= rtp::LIGHT_SPOT; memcpy(l.axis, pip.axis, 12); l.cosOuter = pip.cosOuter; l.exponent = 1.5f; l.radius *= pip.reach; for (int k = 0; k < 3; ++k) l.color[k] *= pip.gain; }
                 }
@@ -5878,6 +5954,7 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
             if (read >= 0 && EmissiveLightsOn()) {   // glowing shapes without a lamp light the hits too (and are found here: this list has every light of the game, in view or not)
                 EmissiveNote(em.gameAll, lights, nullptr, (UINT)read, cam.posAdjust); const float ew[3] = { eye[0] + cam.posAdjust[0], eye[1] + cam.posAdjust[1], eye[2] + cam.posAdjust[2] };
                 EmissiveLightsBuild(ew, g_presentIndex + 1); if (em.gi) read = (int)EmissiveAppend(lights, (UINT)read, kRtMaxLights, cam.posAdjust, nullptr); }
+            if (read >= 0) read = (int)armlight::Append(lights, (UINT)read, kRtMaxLights, cam.posAdjust, nullptr);   // classic/armlight.inl: the light the character carries indoors
             if (read >= 0) {
                 LightSetsTake(rn.lightSets, (UINT64)kRtMaxLights * sizeof(rtp::Light), (UINT64)kRtGridUints * 4, rn.lightBuf, rn.lightAt, rn.gridBuf, rn.gridAt);   // hitch-s1d: a set no list in flight reads
                 rn.lightCount = (UINT)read; rn.lightsBox = boxes; if (read) memcpy(rn.lightAt, lights, (size_t)read * sizeof(rtp::Light));
@@ -5909,9 +5986,10 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
           rn.passes.settings.denoise = denoiseAsked && !rr; rn.restir.settings.denoise = denoiseAsked && !rr; rn.passes.settings.giFull = rr && !giHalf; rn.passes.settings.giHalfSplit = rr && giSplit ? 4u : 0u; if (rr) f.c.flags |= rtp::FLAG_WHITE_NOISE; }
         // <<< F4RHI_DLSS_RR
         const bool own = (RtNextFlags() & (3 | 8)) != 0;   // rn.passes exists (with reflections alone it was never made)
-        const int indoorsAsked = rn.indoorCache ? GiIndoors() : 0; const bool cacheNow = rn.useCache && (want & 2) && (!rn.indoorCache || (indoorsAsked && lr.interior));
-        if (rn.indoorCache) { rn.cache.settings.scale = rn.cacheLook * (indoorsAsked == 2 ? GiIndoorsBright() : 1.0f); rn.cache.settings.addToAmbient = true;   // (the level designers' ambient stays: a room no lamp reaches would go black under true bounces alone, Monsignor Plaza 2026-12-25)
-            if (cacheNow && indoorsAsked == 2 && rn.floorIn < 0) c.offscreenBounce = 1.0f; }
+        const int indoorsAsked = rn.indoorCache ? GiIndoors() : 0, openAsked = rn.indoorCache && !lr.interior ? ClassicBounces() : 0; const bool cacheNow = rn.useCache && (want & 2) && (!rn.indoorCache || (lr.interior ? indoorsAsked != 0 : openAsked != 0)), outdoors = cacheNow && rn.indoorCache && !lr.interior;
+        if (rn.indoorCache) { rn.cache.settings.scale = rn.cacheLook * (outdoors ? (openAsked == 2 ? ClassicBright() : 1.0f) : indoorsAsked == 2 ? GiIndoorsBright() : 1.0f); rn.cache.settings.addToAmbient = true;   // (the level designers' ambient stays: a room no lamp reaches would go black under true bounces alone, Monsignor Plaza 2026-12-25)
+            if (cacheNow && !outdoors && indoorsAsked == 2 && rn.floorIn < 0) c.offscreenBounce = 1.0f; }
+        { rtp::CacheSettings& s = rn.cache.settings; s.nearOn = s.placesOn = outdoors; if (outdoors) { const covered::Places& p = covered::now; for (int i = 0; i < 3; ++i) s.nearAt[i] = p.feet[i] - cam.posAdjust[i]; memcpy(s.placesAt, p.corner, sizeof s.placesAt); s.placesCell = p.cell; memcpy(s.places, p.bits, sizeof s.places); } }
         if (cacheNow && rn.cacheSpace != g_spaceFrame + 1) { rn.cacheSpace = g_spaceFrame + 1; rn.cache.Reset(); }   // another interior: its cells lie in the same numbers as the last one's
         if (cacheNow) { c.ambT[3] *= rn.cacheAmb; c.offscreenBounce *= rn.cacheAmb; rn.cache.Attach(f, cam.posAdjust); }   // (scene space + PosAdjust = the world, where the cells stay put)
         if (own) rn.passes.Begin(rt.list.Get(), f);
@@ -6328,6 +6406,8 @@ __declspec(dllexport) int __cdecl F4RHI_LightShadows(int stage, void* light, uns
     if (EmissiveLightsOn()) {   // glowing shapes without a lamp: lights of the pass as any other (their key: the shape, so the reservoirs follow them)
         const float ew[3] = { rn.eyeNow[0] + rn.posAdjustNow[0], rn.eyeNow[1] + rn.posAdjustNow[1], rn.eyeNow[2] + rn.posAdjustNow[2] };
         EmissiveLightsBuild(ew, g_presentIndex + 1); n = EmissiveAppend(lights, n, kLsMaxLights, rn.posAdjustNow, &keys); }
+    n = armlight::Append(lights, n, kLsMaxLights, rn.posAdjustNow, &keys);   // classic/armlight.inl
+    if (meter::logging) { float sum = 0, most = 0; for (UINT i = 0; i < n; ++i) { const float* const k = lights[i].color; const float l = 0.2125f * k[0] + 0.7154f * k[1] + 0.0721f * k[2]; sum += l; most = (std::max)(most, l); } meter::lights = (int)n; meter::lightSum = sum; meter::lightMost = most; }   // "classic meter" (tests)
     const UINT span = n > ls.prevCount ? n : ls.prevCount;
     if (!span) { ls.prevKeys.clear(); return 0; }
     for (UINT i = n; i < span; ++i) lights[i] = {};
@@ -6356,6 +6436,7 @@ __declspec(dllexport) int __cdecl F4RHI_LightShadows(int stage, void* light, uns
         // (the light as the game has it: one record after the box lights' - no cell's list holds it; without room for it first-person pixels get nothing of the light)
         const bool room = nBox < kLsMaxLights; if (room) ls.lightAt[kLsBoxBase + nBox] = pip.game;
         c.pad1 = rtp::PipboyOptions(pip.fp == 1 && !room ? 0 : pip.fp, pip.stride, room ? kLsBoxBase + nBox : 0); break; }   // (after the fill modes: the list's order as the pass gets it)
+    if (c.pad2 == 0 && g_armAt == g_presentIndex + 1) for (UINT k = n; k-- > 0;) if (keys[k] == armlight::Key()) { c.pad2 = rtp::PipboyConstant(k, armlight::Size()); c.pad1 = rtp::PipboyOptions(0, 1, 0, g_armBody); break; }   // the light he carries: a source as large as the screen, for shadows that grow soft with the distance
     c.lsBodySize = g_playerGeoms.empty() ? 0.0f : ls.bodySize; c.lsFillSize = lcls.fill == 4 && LightClassWanted() ? lcls.fillSize : 0.0f;   // (the second ray is sent only while the player's body is in the scene)
     rn.passes.settings.lightsDenoise = ls.denoise != 0; rn.passes.settings.lightsSpecular = ls.denoise == 2; rn.passes.settings.lightsHistory = ls.history;
     rn.passes.settings.lightsHalf = ls.half; rn.passes.settings.lightsAtrous = ls.atrous;
@@ -6450,6 +6531,8 @@ struct AmbientOcclusion {
     double ms = 0; long frames = 0;
 };
 static AmbientOcclusion ao;
+// The game asks for its lamps (F4RHI_LightShadows) only when it has one to draw (the counts at +0x148 and +0x14c of the scene it draws, 0x1467231b0): whether it will this frame
+static bool GameLamps() { __try { const char* const s = *reinterpret_cast<const char* const*>(reinterpret_cast<const char*>(GetModuleHandleA(nullptr)) + 0x67231b0); return !s || *reinterpret_cast<const UINT*>(s + 0x148) || *reinterpret_cast<const UINT*>(s + 0x14c); } __except (EXCEPTION_EXECUTE_HANDLER) { return true; } }
 __declspec(dllexport) int __cdecl F4RHI_Ambient(int stage, void* rendererData, void* renderTargetManager, int secondTarget)
 {
     const bool gi = (RtNextFlags() & 2) != 0;   // F4RHI_GI=1: the ambient is replaced by traced indirect light (the rhi\rt passes) instead of being multiplied by traced occlusion
@@ -6572,13 +6655,22 @@ __declspec(dllexport) int __cdecl F4RHI_Ambient(int stage, void* rendererData, v
         for (auto*& v : ao.saved) if (v) { v->Release(); v = nullptr; }
         if (ao.savedDs) { ao.savedDs->Release(); ao.savedDs = nullptr; }
         ao.active = false;
+        if (armlight::Lit() && !GameLamps()) { F4RHI_LightShadows(0, nullptr, 0, rendererData, renderTargetManager, secondTarget); F4RHI_LightShadows(2, nullptr, 0, rendererData, renderTargetManager, secondTarget); }   // the light the character carries, where no lamp of the game's burns
         return 1;
     }
     return 0;
 }
 
 #include "camera/fov.inl"        // F4RHI_FOV_FIRST, F4RHI_FOV_THIRD
+#include "out/cut_depth_ps.h"
+#include "out/cut_depth_obj_ps.h"
+#include "classic/cutaway.inl"   // the classic mode: what is cut open between the camera and the player
+#include "classic/objects_gpu.inl"   // ... by placed objects ("classic cut 5")
 #include "camera/path.inl"       // F4RHI_PATH, F4RHI_COUNTER: a recorded walk for comparison films
+#include "classic/camera.inl"    // the classic mode: its camera, mouse and ears
+#include "classic/visibility.inl" // ... what the game leaves out because its own camera could not see it
+#include "classic/cutobj.inl"    // ... which placed object every drawn triangle belongs to
+#include "classic/world.inl"     // ... the floors, ceilings and hexes round the player, and what is cut away
 #include "grass/far_grass.inl"   // grass beyond the loaded cells (F4RHI_GRASS_FAR, F4RHI_GRASS_BUILD)
 #include "sun/godrays.inl"   // sun shafts without the cascades (F4RHI_GODRAYS): F4RHI_SunGodrays, GodraysOn
 
@@ -6622,6 +6714,26 @@ struct ContextState11 {
         for (auto* p : csSrv) drop(p); for (auto* p : csUav) drop(p); for (auto* p : csCb) drop(p); for (auto* p : csSamp) drop(p);
     }
 };
+#include "classic/ground.inl"    // the classic mode: lines on the ground
+extern "C++" { namespace outline { static bool Lit(UINT handle, unsigned ink, float lit); } }   // classic/outline.inl, for look.inl
+#include "classic/hexmove.inl"   // ... the arrow, and who walks where
+#include "classic/floattext.inl" // ... what people say, over their heads; small lines at the lower left
+#include "classic/bar.inl"       // ... the interface bar at the bottom
+#include "classic/tint.inl"
+#include "classic/armlight.inl"  // ... the light the character carries indoors
+#include "classic/aimed.inl"     // ... the aimed shot: a target's body parts, their chances, the choice
+extern "C++" { namespace aimed { static void Outline(void* const* actors, int n, unsigned seen = ~0u); } }
+#include "classic/outline.inl"   // ... a red line round those who are being fought
+#include "classic/combat_engine.inl" // ... the turn-based combat: what it needs of the game
+#include "classic/turns.h"
+#include "classic/combat_hits.inl"
+#include "classic/combat_show.inl"
+#include "classic/combat_cross.inl"
+#include "classic/combat_move_stub.inl" // (until hexmove is merged)
+#include "classic/combat.inl"    // ... and its turns
+#include "classic/persons.inl"  // ... what hangs on people is cut as they are
+#include "classic/sections_who.inl"
+#include "classic/objects.inl"    // ... the cutaway by placed objects: its three parts put together
 // >>> F4RHI_HDR hunk 4 of 6: HDR display output: the swap chain's encoding pass, the replacements of the game's tone-map and colour-table shaders, screenshots
 #include "hdr/hdr_out.inl"
 // <<< F4RHI_HDR
@@ -7211,7 +7323,7 @@ static void ReflexPresentEnd(bool marked)
     if (marked) f4reflex::Mark(f4reflex::PresentEnd);
     if ((!rx.on && !fg.most) || !OnMainThread()) return;
     const unsigned long long calls = rx.gameCalls.load(); const bool untold = calls == rx.callsAtPresent; rx.callsAtPresent = calls;   // no F4RHI_ReflexMark(0) since the last Present: this game does not call in
-    if (rx.on && ++rx.presents % 600 == 100) {
+    if (rx.on && !g_cutTimed && ++rx.presents % 600 == 100) {   // (a `measure&` has these figures for itself)
         f4reflex::Poll(); f4reflex::Latency l; f4reflex::Status st; const bool have = f4reflex::GetLatency(&l, true); f4reflex::GetStatus(&st); const double slept = f4reflex::SleepMs(true);
         if (have) Log("reflex: latency over %u frames, ms: PC %.1f (largest %.1f; from the input sample %.1f) = game %.1f + render %.1f; simulation %.1f, drawing %.1f, present call %.1f, driver %.1f, system queue %.1f, card %.1f (active %.1f), frame %.2f; sleep point %.2f a frame",
                       l.frames, l.pcMs, l.pcMaxMs, l.inputMs, l.gameMs, l.renderMs, l.simMs, l.submitMs, l.presentMs, l.driverMs, l.queueMs, l.gpuMs, l.gpuActiveMs, l.frameMs, slept);
@@ -7251,6 +7363,7 @@ static void ReflexInit(HWND window)
 // be read, 2 where the simulation is done and drawing begins. Nothing unless F4RHI_REFLEX or F4RHI_FG is on.
 extern "C" __declspec(dllexport) void __cdecl F4RHI_ReflexMark(int point)
 {
+    if (point == 2) floattext::Sample();   // the classic mode: where the speakers' heads are, simulation done and drawing not begun
     if (!rx.on && !fg.most) return;
     if (point == 0) { rx.gameCalls.fetch_add(1, std::memory_order_relaxed); ReflexFrameStart(); }
     else if (!rx.on) return;
@@ -7262,9 +7375,12 @@ extern "C" __declspec(dllexport) void __cdecl F4RHI_ReflexMark(int point)
 // thread: not taken. Does nothing unless frame generation is on and this frame's depth and motion were taken.
 extern "C" __declspec(dllexport) void __cdecl F4RHI_FgHudless(int background)
 {
+    ground::Draw(fg.layerChain ? fg.layerChain : g_hdrChain, background);   // the classic mode's hexes: part of the world's picture
     N11_GpuProfStage("ui");   // [gpu4k] F4RHI_GPUPROF: the image-space effects are done, the menus follow (nothing unless that switch is on)
     FwdClear();   // the menus' own 3D scenes are not the world's camera (F4RHI_DXIL_RT)
     HdrOutBeforeMenus(fg.layerChain ? fg.layerChain : g_hdrChain, background);   // F4RHI_HDR hunk 5 of 6: debug view 3 (the interface only)
+    outline::Draw(fg.layerChain ? fg.layerChain : g_hdrChain, background);   // the classic mode's red lines: part of the picture for frame generation
+    floattext::AtEnd words{ fg.layerChain ? fg.layerChain : g_hdrChain, background };   // the classic mode's text: at every way out of here
     if (!fg.most || !fg.useHud || background || !fg.layerChain || fg.leftAt != g_presentIndex || GetCurrentThreadId() != fg.takeThread) return;
     ComPtr<ID3D11Texture2D> back; if (FAILED(fg.layerChain->GetBuffer(0, IID_PPV_ARGS(&back))) || !back) return;
     if (HdrOutOn()) { ID3D11Texture2D* e = HdrOutEncodedCopy(back.Get()); if (!e) return; N11_Park(e); fg.hudless = N11_Resource12(e); fg.hudlessAt = g_presentIndex; return; }   // F4RHI_HDR: in the swap chain's encoding, as the finished picture is
@@ -7361,6 +7477,8 @@ static int PostScaleRestore(char* mgr);   // dlss/menu_scale.inl: F4RHI_POSTSCAL
 #include "dlss/menu_scale.inl"   // F4RHI_PIPBOYSCALE: the render scale kept with the Pip-Boy open, export F4RHI_PipboyScale; F4RHI_POSTSCALE: effects after DLSS at the output size
 extern "C++" {   // (this stretch of the file is inside an extern "C" block; OptionsLog was declared outside it)
 #include "options/options_glue.inl"   // the settings store inside this file: live changes, the "options:" log line, exports F4RHI_OptionCount / Info / Get / Set / Find
+#include "classic/gamemenu.inl"      // ... and our rows on the Gameplay page of the settings
+#include "classic/parts.inl"      // ... tests: whether a part of a list counts, what the cutaway costs
 #include "options/options_menu.inl"   // F4RHI_OPTIONS_MENU=1: the first step of our own options panel (F10)
 }
 __declspec(dllexport) int __cdecl F4RHI_DlssGame(void* rendererData, void* renderTargetManager, unsigned sourceId, unsigned destId, float offsetX, float offsetY)
@@ -7412,6 +7530,7 @@ __declspec(dllexport) int __cdecl F4RHI_DlssGame(void* rendererData, void* rende
     static int flags = -1; if (flags < 0) { char e[8]; flags = GetEnvironmentVariableA("F4RHI_DLSSFLAGS", e, sizeof e) ? atoi(e) : 16; }
     a.flags = flags;
     MvFrame mvf; if (wantMv) mvf = MvBefore(a.color, a.depth, a.motion, a.output, a.renderWidth, a.renderHeight);   // [mv hook 3 of 4] before anything reads the motion
+    ground::Take(a.depth, a.renderWidth ? a.renderWidth : in.Width, a.renderHeight ? a.renderHeight : in.Height);
     if (wantFg) FgTake(a.depth, a.motion, a.renderWidth ? a.renderWidth : in.Width, a.renderHeight ? a.renderHeight : in.Height, offsetX, offsetY);
     if (!wantSr) { if (wantMv) MvAfter(mvf); return 0; }   // [mv hook 4 of 4, with the line after F4RHI_Dlss below]
     static UINT64 last = 0; a.reset = g_presentIndex > last + 2; last = g_presentIndex;   // not called for a while (a menu, a loading screen): the history is stale
@@ -7419,7 +7538,7 @@ __declspec(dllexport) int __cdecl F4RHI_DlssGame(void* rendererData, void* rende
         static float was[6]; static bool have = false; static long cuts = 0; CameraRead cam; CameraPick pick; FgCam c;
         if (ReadCameraCache(&cam, &pick) && FgReadCamera(pick.picked, &c)) {
             const float dx = c.pos[0] - was[0], dy = c.pos[1] - was[1], dz = c.pos[2] - was[2], turn = c.dir[0] * was[3] + c.dir[1] * was[4] + c.dir[2] * was[5];
-            if (have && !a.reset && (dx * dx + dy * dy + dz * dz > 400.0f * 400.0f || turn < 0.5f)) { a.reset = 1; if (cuts++ < 20) Log("DLSS: camera cut (moved %.0f units, turned to %.2f of the old direction): history dropped", sqrtf(dx * dx + dy * dy + dz * dz), turn); }
+            if (have && !a.reset && (dx * dx + dy * dy + dz * dz > (classic::On() ? 4000.0f * 4000.0f : 400.0f * 400.0f) || turn < 0.5f)) { a.reset = 1; if (cuts++ < 20) Log("DLSS: camera cut (moved %.0f units, turned to %.2f of the old direction): history dropped", sqrtf(dx * dx + dy * dy + dz * dz), turn); }
             memcpy(was, c.pos, 12); memcpy(was + 3, c.dir, 12); have = true;
             UpCamera(c);
         }
@@ -7687,6 +7806,7 @@ __declspec(dllexport) void __cdecl F4RHI_GeoDraw(const F4GeoDraw* draw)
         }
         if (draw->drawCount) { ++g_geoBuckets.packets; g_geoBuckets.state.insert(t_bucketState); g_geoBuckets.full.insert(mix(t_bucketState, t_bucketViews)); }
     }
+    if (cutobj::stat.load(std::memory_order_relaxed)) cutobj::Drawn(draw);
     N11_GeoDraw(draw);
 }
 __declspec(dllexport) void __cdecl F4RHI_GeoEnd()

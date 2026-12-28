@@ -29,6 +29,8 @@ struct CacheSettings {
     UINT budget = 65536;           // rays the update may start a frame (each also costs its hit's shadow rays)
     UINT maxSamples = 8;           // most rays one cell sends a frame (when the budget allows)
     UINT evictAfter = 600;         // frames without a hit asking before a cell is freed
+    bool nearOn = false; float nearAt[3] = {};   // the cells are the smallest round this point (scene space) instead of round the camera
+    bool placesOn = false; float placesAt[2] = {}, placesCell = 64; UINT places[128] = {};   // hits ask the cache only where this map of 64 x 64 cells has a bit (row by row; placesAt: its corner in the space of Attach's origin). Everywhere else they are shaded as without it
     UINT debug = 0;                // 1: rtp::Passes::Gi's result is the cache's light at the visible surface (magenta: no answer)
 };
 

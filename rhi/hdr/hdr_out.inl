@@ -84,7 +84,7 @@ static void HdrOutAfter(IDXGISwapChain* layerChain, ID3D11Device* device)
         HRESULT hr = D3DCompile(src, len, kHdrGameShaders[i].name, m, nullptr, "main", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &g_hdrHook.blob[i], &err);
         if (FAILED(hr)) { g_hdrHook.blob[i].Reset(); Log("HDR output: the replacement of %s does not compile (0x%08lx): %s", kHdrGameShaders[i].name, hr, err ? (const char*)err->GetBufferPointer() : ""); } else ++made;
     }
-    g_hdrHook.say = Log; const bool hooked = made && HdrHookInstall(device);   // (once for the device's class; chains with the GGX hook on the same entry: hdr_hook.h)
+    g_hdrHook.say = Log; if (g.mode == 3) g_hdrHook.made = N11_MarkExposure; const bool hooked = made && HdrHookInstall(device);   // (once for the device's class; chains with the GGX hook on the same entry: hdr_hook.h)
     if (hooked) for (int i = 0; i < 3; ++i) if (g_hdrHook.blob[i]) N11_PsoAlias(kHdrGameShaders[i].hash, g_hdrHook.blob[i]->GetBufferPointer(), g_hdrHook.blob[i]->GetBufferSize());   // F4RHI_PSOPLAN: the plan names the game's three shaders; it then means these (as the GGX set, GgxStart)
     Log("HDR output: %d of 3 replacement shaders compiled (peak %.3f x paper white, scene level %.4f of the interface's)%s", made, P, sceneLevel, hooked ? "; they take the place of the game's when it creates them" : "; the device could not be hooked: the game's tone map stays");
 }

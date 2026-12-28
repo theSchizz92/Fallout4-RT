@@ -228,6 +228,7 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_SunGodrays(int stage, void* a
     }
     if (gr.paramsAt != g_presentIndex + 1 || !a || !b) return 0;
     gr.paramsAt = 0;
+    if (classic::NoHaze()) return 0;   // the classic mode: no haze between the camera and the player
     const float* m = gr.p + 4;   // air 0-2, forward 3-5, backward 6-8, the two phase numbers 9, 10
     const float lightScale = gr.p[3] * gr.scale;
     if (gr.dark && !gr.debug && !air && !(gr.p[0] * lightScale > 0 || gr.p[1] * lightScale > 0 || gr.p[2] * lightScale > 0)) return 0;   // the apply pass would add zero

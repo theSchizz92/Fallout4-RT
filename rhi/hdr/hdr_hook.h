@@ -35,6 +35,7 @@ static struct HdrHook {
     Microsoft::WRL::ComPtr<ID3DBlob> blob[3];        // their replacements; null: that one is left alone
     std::atomic<long> replaced[3]; std::atomic<long> refused{ 0 };
     void (*say)(const char* fmt, ...) = nullptr;
+    void (*made)(ID3D11PixelShader*) = nullptr;      // told of each replaced tone map (the classic mode reads the exposure at its draw)
 } g_hdrHook;
 
 typedef HRESULT (STDMETHODCALLTYPE* HdrCreatePsFn)(ID3D11Device*, const void*, SIZE_T, ID3D11ClassLinkage*, ID3D11PixelShader**);
@@ -44,6 +45,7 @@ static HRESULT STDMETHODCALLTYPE HdrOutCreatePixel(ID3D11Device* device, const v
     if (code && out) for (int i = 0; i < 3; ++i) {
         if (size != k.rows[i].size || !k.blob[i] || HdrFnv(code, size) != k.rows[i].hash) continue;
         HRESULT hr = real(device, k.blob[i]->GetBufferPointer(), k.blob[i]->GetBufferSize(), linkage, out);
+        if (SUCCEEDED(hr) && k.made && i < 2) k.made(*out);
         if (SUCCEEDED(hr)) { if (k.replaced[i]++ == 0 && k.say) k.say("HDR output: the game's %s pixel shader is replaced", k.rows[i].name); return hr; }
         ++k.refused; if (k.say) k.say("HDR output: the replacement of %s was refused (0x%08lx); the game's shader stays", k.rows[i].name, hr); break;
     }

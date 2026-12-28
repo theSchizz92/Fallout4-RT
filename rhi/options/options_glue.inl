@@ -19,7 +19,7 @@ static bool OptionApply(int, const char* name, const char* value)
     if (!strcmp(n, "LOADSCALE")) { g_loadScale.asked = -1; return true; }       // (a bracket already open closes on its own state: stage 2 looks at `saved`)
     if (!strcmp(n, "PIPBOYSCALE")) { g_menuScale.pipAsked = -1; return true; }
     if (!strcmp(n, "POSTSCALE")) { g_menuScale.postAsked = -1; return true; }
-    for (const char* k : { "WAVES", "FOG_BRIGHT", "FOG_FAR", "FOG_STYLE", "AIR", "AIR_WARM", "GRASS_FAR", "HDR_COLOUR", "FAR_COLOUR", "GI_COLOUR", "GI_SUNSCALE", "DLSS_RR_HUE" }) if (!strcmp(n, k)) return true;   // (read again within half a second, through f4opt::Env)
+    for (const char* k : { "WAVES", "FOG_BRIGHT", "FOG_FAR", "FOG_STYLE", "AIR", "AIR_WARM", "GRASS_FAR", "CLASSIC", "CLASSIC_SELF", "CLASSIC_WASD", "CLASSIC_CLEANSTEP", "CLASSIC_SECTIONS", "CLASSIC_BOUNCES", "CLASSIC_PIPLIGHT", "HDR_COLOUR", "FAR_COLOUR", "GI_COLOUR", "GI_SUNSCALE", "DLSS_RR_HUE", "COUNTER" }) if (!strcmp(n, k)) return true;   // (read again within half a second, through f4opt::Env)
     if (!strncmp(n, "FOV_", 4)) { fovopt::again = true; return true; }
     if (!strcmp(n, "FLARESCALE")) { g_flareAsked = -1; return true; }
     return false;
@@ -99,11 +99,12 @@ static const IngameLook kIngameLook[] = {
 static const char* const kIngameRestart[] = { "F4RHI_UPSCALER", "F4RHI_DLSS", "F4RHI_DLSS_RR", "F4RHI_FG", "F4RHI_REFLEX", "F4RHI_SHADOWS", "F4RHI_SOFTSHADOWS", "F4RHI_GI", "F4RHI_CONTACTSHADOWS", "F4RHI_AO", "F4RHI_LIGHTSHADOWS", "F4RHI_RTREFLECT", "F4RHI_GODRAYS" };
 static bool IngameAsked() { static int v = -1; if (v < 0) v = EnvIs("F4RHI_OPTIONS_INGAME", "1") ? 1 : 0; return v == 1; }
 
+// gameplay: the rows of the Gameplay page (the group of that name; classic/gamemenu.inl puts them there), else those of the Display page.
 // The option of menu row `row` (-1 past the end): f4opt::MenuOrder's, then those it leaves out (live ones in table order, then kIngameRestart's).
-static int IngameOption(int row)
+static int IngameOption(int row, bool gameplay = false)
 {
     const f4opt::Table& t = f4opt::T(); if (row < 0) return -1;
-    auto offered = [&t](int i) { return !t.o[i].offer || t.o[i].offer[0]; };   // (the table's "not offered in menus" mark)
+    auto offered = [&t, gameplay](int i) { return (!t.o[i].offer || t.o[i].offer[0]) && !strcmp(t.o[i].group, "Gameplay") == gameplay; };   // (the table's "not offered in menus" mark)
     auto shown = [&](int i) { if (i < 0 || !offered(i)) return false; if (t.o[i].cls == f4opt::LIVE) return true; for (const char* name : kIngameRestart) if (!strcmp(name, t.o[i].name)) return true; return false; };
     int n = 0; const f4opt::MenuPlace* k = f4opt::MenuOrder(&n);
     auto placed = [&](int i) { for (int p = 0; p < n; ++p) if (!strcmp(k[p].name, t.o[i].name)) return true; return false; };
@@ -135,11 +136,11 @@ static const char* IngamePart(const char* list, int at, size_t* len)   // elemen
     return nullptr;
 }
 
-extern "C" __declspec(dllexport) int __cdecl F4RHI_OptionsMenuRow(int row, F4RhiMenuRow* out)
+static int IngameRow(int row, F4RhiMenuRow* out, bool gameplay)
 {
     if (!IngameAsked() || !out || out->size < sizeof(F4RhiMenuRow)) return 0;
     f4opt::Apply() = OptionApply;
-    const int index = IngameOption(row); F4RhiOptionInfo in = {}; in.size = sizeof in; char v[f4opt::VALUE];
+    const int index = IngameOption(row, gameplay); F4RhiOptionInfo in = {}; in.size = sizeof in; char v[f4opt::VALUE];
     if (index < 0 || !f4opt::Info(index, &in) || !f4opt::Get(index, v, sizeof v)) return 0;
     static char texts[f4opt::Table::MAX][96]; static char labels[f4opt::Table::MAX][8][40];   // (the movie copies them; one thread, the game's)
     const IngameShape s = IngameShapeOf(index, in); fovopt::Shown(in.name, v, sizeof v);
@@ -155,9 +156,10 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_OptionsMenuRow(int row, F4Rhi
             else if (strlen(v) == vn && !_strnicmp(value, v, vn)) out->value = c;
         }
     } else { const double x = s.hi > s.lo ? (atof(v) - s.lo) / (s.hi - s.lo) : 0; out->value = x < 0 ? 0 : x > 1 ? 1 : x; }
-    if (row == 0) Log("options in the game's menu: rows handed to Settings > Display (F4RHI_OPTIONS_INGAME=1)");
+    if (row == 0) Log("options in the game's menu: rows handed to Settings > %s (F4RHI_OPTIONS_INGAME=1)", gameplay ? "Gameplay" : "Display");
     return 1;
 }
+extern "C" __declspec(dllexport) int __cdecl F4RHI_OptionsMenuRow(int row, F4RhiMenuRow* out) { return IngameRow(row, out, false); }
 
 // f4rhi.ini is written a second after the last change from the game's menu, not at every tick of a slider.
 static std::atomic<ULONGLONG> g_optionsSaveAt{ 0 };

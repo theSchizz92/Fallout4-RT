@@ -13,7 +13,7 @@ int main(int argc, char** argv)
 {
     const int phase = argc > 1 ? atoi(argv[1]) : 1;
     f4opt::Table& t = f4opt::T(); const int dlss = f4opt::IndexOf("F4RHI_DLSS"), rays = f4opt::IndexOf("F4RHI_GODRAYS_SCALE"), gi = f4opt::IndexOf("F4RHI_GI"), body = f4opt::IndexOf("F4RHI_PLAYERSHADOW");
-    CHECK(t.count == 53 && t.count <= f4opt::Table::MAX); { F4RhiOptionInfo b = {}; b.size = sizeof b; const int i = f4opt::IndexOf("F4RHI_GI_INDOORS"); CHECK(i >= 0 && f4opt::Info(i, &b) && b.cls == f4opt::LIVE && b.type == f4opt::CHOICE && !strcmp(b.choices, "0|1|2")); CHECK(f4opt::Set(i, "3") == 0); } CHECK(dlss >= 0 && rays >= 0 && gi >= 0 && body >= 0); CHECK(f4opt::IndexOf("F4RHI_NOPE") < 0); CHECK(f4opt::IndexOf("X") < 0);
+    CHECK(t.count == 61 && t.count <= f4opt::Table::MAX); { F4RhiOptionInfo b = {}; b.size = sizeof b; const int i = f4opt::IndexOf("F4RHI_GI_INDOORS"); CHECK(i >= 0 && f4opt::Info(i, &b) && b.cls == f4opt::LIVE && b.type == f4opt::CHOICE && !strcmp(b.choices, "0|1|2")); CHECK(f4opt::Set(i, "3") == 0); } CHECK(dlss >= 0 && rays >= 0 && gi >= 0 && body >= 0); CHECK(f4opt::IndexOf("F4RHI_NOPE") < 0); CHECK(f4opt::IndexOf("X") < 0);
     char v[64]; int src = -1;
     if (phase == 1) {   // no file, F4RHI_GI=1 and F4RHI_TESTONLY=7 in the environment: exactly the environment
         CHECK(!t.fileRead);

@@ -46,7 +46,7 @@ float3 Shade(uint2 px, uint k, float3 at, float3 d, RtHit h)
     if (h.back && (g_flags & RT_FLAG_BACK_BLACK)) return 0;
     if (h.inst != ~0u && (g_instances[h.inst].flags & RT_INST_NOGLOW)) h.emissive = 0;   // its light comes through LocalLights (and to the pixel itself through rt_lights): not twice
     float3 bounce = g_offscreenBounce * Sky(h.normal);
-    bool cache = (g_flags & RT_FLAG_CACHE) != 0, seen = false;   // seen: the screen gave the further bounces
+    bool cache = false, seen = false; if (g_flags & RT_FLAG_CACHE) cache = RcHere(at, h.normal);   // seen: the screen gave the further bounces
 #ifndef RT_CACHE_UPDATE
     if ((g_flags & (RT_FLAG_FEEDBACK | RT_FLAG_LIT)) && !(cache && (c_flags & RC_ALWAYS))) {
         float4 c = mul(g_worldToPrevClip, float4(at, 1));

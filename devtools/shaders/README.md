@@ -45,7 +45,7 @@ What it runs, for doing it by hand (set `$env:F4SHADER_WORK` to the work folder 
 `fwd.py compile`, `fwd.py static`, `package.py build --fwd fwd/dxil`. `--families Water` matters: `fwd.py` alone edits the effect
 shaders too (`docs\port\rt_forward.md`), and they are not in the package of version 1.2. `named.py` and `mv.py` have no part in it.
 
-Fallout Classic needs a second package: `docs\classic\BUILDING.md` on the classic branch.
+Fallout Classic needs a second package: `docs\classic\BUILDING.md`.
 
 ## Run
 

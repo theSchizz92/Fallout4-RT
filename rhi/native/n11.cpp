@@ -90,6 +90,43 @@ extern "C" void N11_SetExtra(unsigned slot, unsigned long long address)
     if (!n11::g_device || slot >= 3) return; n11::Device& d = n11::g_device->core;
     if (d.extra[slot].exchange(address, std::memory_order_relaxed) != address) d.extraGen.fetch_add(1, std::memory_order_relaxed);
 }
+// What is cut open (rhi\classic\cutaway.inl): the constants of cut.hlsli and the depth target of the world's picture; 0: nothing is cut.
+// From the thread that draws, outside a run of packets. N11_Cut: 1 when the package has the shaders for it. N11_SetCutShader: DXIL, kept.
+extern "C" void N11_CutDirect(void (*f)(unsigned, unsigned)) { n11::g_cutDirect = f; }
+extern "C" int N11_Cut() { return n11::g_device && n11::g_device->core.cut ? 1 : 0; }
+extern "C" void N11_SetCut(unsigned long long address, ID3D11Resource* depth)
+{
+    if (!n11::g_device) return; n11::Device& d = n11::g_device->core; n11::ResourceCore* c = depth ? n11::CoreOf(depth) : nullptr;
+    d.cutDepth.store(c, std::memory_order_relaxed); d.cutAddress.store(c ? address : 0, std::memory_order_relaxed);
+}
+// A gun in a hand, a hat, a flash at the muzzle: a mesh without bones that hangs on a person or a creature gets the constants of people, as what has bones does. personFor is asked at every draw of such a mesh
+// into the picture something is cut open in, whatever the pass, on the thread that draws: p: its packet, null for a plain call (then it is this thread's own draw); depthAlone: no colour is written. 0: nobody's.
+extern "C" void N11_SetPersons(int (*personFor)(const F4GeoDraw* p, int depthAlone)) { if (n11::g_device) n11::g_device->core.personFor = personFor; }
+extern "C" void N11_PersonsOn(int on) { if (n11::g_device) n11::g_device->core.personsOn.store(on && n11::g_device->core.cut && n11::g_device->core.personFor, std::memory_order_relaxed); }
+extern "C" void N11_SetCutSkinned(unsigned bytes) { if (n11::g_device) n11::g_device->core.cutSkinned = bytes; }
+extern "C" void N11_SetCutNoSky(int on) { if (n11::g_device) n11::g_device->core.cutNoSky.store(on != 0, std::memory_order_relaxed); }   // 1: the game's sky is left out of that target (reflections have theirs)
+extern "C" void N11_SetCutColour(ID3D11Resource* t) { if (n11::g_device) n11::g_device->core.cutColour.store(t ? n11::CoreOf(t) : nullptr, std::memory_order_relaxed); }   // the target that is cleared to black instead of the sky's colour
+extern "C" void N11_SetCutRefresh(void (*refresh)()) { if (n11::g_device) n11::g_device->core.cutRefresh = refresh; }
+// Parts of a mesh lit in the g-buffer (rhi\classic\tint.inl). tintFor: a draw's index buffer and first byte in it -> the constants of tint.hlsli, 0: an ordinary draw. exposure: called at the draw that maps the picture to the screen's range, with its textures and constants bound.
+extern "C" void N11_SetTint(unsigned long long (*tintFor)(const void* ib, unsigned long long byte), void (*exposure)()) { if (n11::g_device) { n11::g_device->core.tintFor = tintFor; n11::g_device->core.onExposure = exposure; } }
+extern "C" void N11_TintOn(int on) { if (n11::g_device) n11::g_device->core.tintOn.store(on != 0, std::memory_order_relaxed); }
+// The outline (rhi\classic\outline.inl): draws of some meshes into the world's g-buffer are repeated into `view`. maskFor: whose mesh it is (the stencil value) and where the view's picture stands (x, y, width, height), from the draw's index buffer, first byte, bones and world matrix; 0: nobody's.
+extern "C" void N11_SetMask(int (*maskFor)(const void*, unsigned long long, const float*, const float*, unsigned*, float*), ID3D11DepthStencilView* view) { if (n11::g_device) { n11::g_device->core.maskFor = maskFor; n11::g_device->core.maskView = static_cast<n11::DepthStencilView*>(view); } }
+extern "C" void N11_MaskOn(int on) { if (n11::g_device) n11::g_device->core.maskOn.store(on && n11::g_device->core.maskFor && n11::g_device->core.maskView, std::memory_order_relaxed); }
+extern "C" void N11_MarkExposure(ID3D11PixelShader* s) { if (s) static_cast<n11::PixelShader*>(s)->s.exposes = true; }
+// What is cut open by placed objects (rhi\classic\objects_gpu.inl; Device::objFor). N11_Objects: 1 when the package has the shaders for it. On: from the next draw outside a run of packets.
+extern "C" int N11_Objects() { return n11::g_device && n11::g_device->core.objects ? 1 : 0; }
+extern "C" void N11_SetObjects(unsigned (*of)(const F4GeoDraw* p, const void* key, unsigned long long byte, const float* b2, const unsigned* from, unsigned first, unsigned count, const N11ObjPart** parts, unsigned* state)) { if (n11::g_device) n11::g_device->core.objFor = of; }
+// For one picture ("classic objcheck"): every draw into it that objFor is not asked about, or whose answer is not used. why: 1 its pixel shader knows no objects, 2 a geometry shader or no list of triangles, 3 no buffer to know it by, 4 too many pieces, 5 many copies in one call.
+extern "C" void N11_SetObjMiss(void (*miss)(const F4GeoDraw* p, const void* key, int why, unsigned draws, const unsigned* starts, const unsigned* counts)) { if (n11::g_device) n11::g_device->core.objMiss = miss; }
+extern "C" void N11_ObjBones(unsigned* out) { for (int i = 0; i < 8; ++i) out[i] = n11::g_device ? n11::g_device->core.objBones[i >> 2][i >> 1 & 1][i & 1].exchange(0) : 0; }   // since the last call
+extern "C" void N11_ObjectsOn(int on) { if (n11::g_device) n11::g_device->core.objOn.store(on && n11::g_device->core.objects && n11::g_device->core.objFor, std::memory_order_relaxed); }
+extern "C" void N11_CutStale() { if (n11::g_device) n11::g_device->core.cutStale.store(true, std::memory_order_relaxed); }
+extern "C" void N11_SetCutShader(const void* dxil, unsigned size)
+{
+    if (!n11::g_device) return; n11::Device& d = n11::g_device->core; const unsigned char* p = static_cast<const unsigned char*>(dxil);
+    static std::vector<unsigned char> kept; static n11::ShaderCore core; if (core.dxil) return; kept.assign(p, p + size); core.dxil = kept.data(); core.dxilSize = size; core.key = 0x435554ull; d.cutPixel = &core;
+}
 extern "C" void N11_Park(ID3D11Resource* r)
 {
     n11::ResourceCore* c = n11::CoreOf(r); n11::Context* im = n11::g_device ? n11::g_device->immediate : nullptr; if (!c || !im) return;

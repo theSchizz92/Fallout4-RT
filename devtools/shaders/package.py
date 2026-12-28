@@ -366,7 +366,7 @@ def check(path, quiet=False):
             problems.append("entry %d: not signed" % i)
         if flags & ~1 or cb >> 14 or sampler >> 16 or uav >> 8:
             problems.append("entry %d: flags or masks out of range" % i)
-        if (flags & 1 and (not extra or extra & ~7 or stage != 1)) or (not flags & 1 and extra):
+        if (flags & 1 and (not extra or extra & ~31 or stage != 1)) or (not flags & 1 and extra):      # 8 b1, 16 b3: cut.py
             problems.append("entry %d: space-1 bindings the layer does not have" % i)
         marked += flags & 1
         stages[stage] = stages.get(stage, 0) + 1

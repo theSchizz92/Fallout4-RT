@@ -50,6 +50,10 @@ enum Bucket {
     kRtPass,        // the rest of the DLL's ray tracing passes on the CPU (shadow mask, lights, ambient, GI, views)
     kDlss,          // DLSS evaluate
     kFg,            // frame generation's present
+    kCutMap,        // the classic mode: the map of floors and ceilings round the player, the heights (classic\world.inl)
+    kCutThings,     // the classic mode: which placed object a triangle belongs to (classic\cutobj.inl), what hangs on people
+    kCutPlan,       // the classic mode: what goes and what stays (classic\objects.inl), the constants for the shaders (cutaway.inl)
+    kClassic,       // the classic mode: the rest (the arrow, speech, colours, outlines)
     kDllOther,      // the rest of F4RHI_Frame
     kCount
 };
@@ -58,7 +62,7 @@ static const char* const kNames[kCount] = {
     "release", "submit", "present", "wait-staging", "wait-readback", "wait-submit", "wait-rtlist",
     "lock-pso", "lock-upload", "lock-init", "lock-submit", "lock-grave", "lock-scene",
     "rt-register", "rt-flatten", "rt-readback", "rt-feed", "rt-gather", "rt-blas", "rt-free", "rt-poolchunk", "rt-instances", "rt-skinned", "rt-tlas", "rt-pass",
-    "dlss", "fg", "dll-other"
+    "dlss", "fg", "cut-map", "cut-things", "cut-plan", "classic", "dll-other"
 };
 
 struct Cell { unsigned long long ticks, count, bytes; };

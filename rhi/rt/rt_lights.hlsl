@@ -94,6 +94,17 @@ float TorchCone(RtLight l, float c)
     float beam = smoothstep(l.cosOuter, max(cosInner, l.cosOuter + 1e-4), c);
     return lerp(spill * smoothstep(0.0, 0.3, c), 1.0, beam);
 }
+// A beam with a weak glow all round it (rhi\classic\armlight.inl): RT_LIGHT_SPOT with an exponent below 0. Minus the exponent is the cosine of the
+// full middle in 1/1024 and, behind the point, the glow; cosOuter is where the edge ends.
+float CarriedBeam(RtLight l, float c) { float inner = floor(-l.exponent) / 1024.0, glow = frac(-l.exponent); return lerp(glow, 1.0, smoothstep(l.cosOuter, max(inner, l.cosOuter + 1e-4), c)); }
+// ... it falls off by (1 - distance / radius)^2.2, and its atten says where the opening in a house before the player is in the picture (cut.hlsli, F4CutEgg):
+// xy its middle in tangents of the view, z floor: 8192 x half its width, fraction: how far it is open, 0: there is none. The light fades towards its edge
+// over half the radius: beyond it stand the house's own unlit outer parts, and a lit room would end there in a line.
+float CarriedEgg(RtLight l, float3 V)
+{
+    if (l.atten.z < 1) return 1; float3 d = mul(-V, (float3x3)g_viewToWorld); float2 q = (d.xy / max(d.z, 1e-3) - l.atten.xy) * float2(1, 1 / 0.61) * 8192 / floor(l.atten.z);   // 0.61: cutplan::kEggHigh
+    return lerp(1, smoothstep(0, 0.5, 1 - length(q)), frac(l.atten.z));
+}
 // The player's own light (F4RHI_PIPBOYSHADOW / F4RHI_PIPBOYLIGHT_MODE). g_pad2 = 1 + its index in g_lights + its source
 // radius / 64 (0: there is none this frame). Its shadow rays leave out everything that carries RT_MASK_PLAYER or
 // RT_MASK_PLAYERBODY - the light starts inside the player - and go to a disc of its own radius.
@@ -104,11 +115,13 @@ float PlayerLampSize() { return frac(g_pad2) * 64.0; }
 //              put it (12.8 units from the eye: white at arm's length, the fault of 2026-12-25), 1 not lit by it at all,
 //              2 lit by the record at bits 4.. - the light where and as the GAME has it, which is what the game's own
 //              draw gave them
-//   bits 2..3  not 0: where this light gives a pixel most of its lamp light, the pixel's ray is sent every other frame
+//   bit 3      his own body is in its way as anything else is (a light held out from him: rhi\classic\armlight.inl)
+//   bit 2      not 0: where this light gives a pixel most of its lamp light, the pixel's ray is sent every other frame
 //              (a chequerboard that swaps each frame) and last frame's share at that surface is handed on between (trace)
 //   bits 4..   index in g_lights of the game's own record (beyond g_lightCount; no cell's list holds it)
 uint PlayerFp()      { return uint(g_pad1) & 3u; }
-bool PlayerHalf()    { return g_pad2 >= 1.0 && ((uint(g_pad1) >> 2) & 3u) != 0u; }
+bool PlayerHalf()    { return g_pad2 >= 1.0 && ((uint(g_pad1) >> 2) & 1u) != 0u; }
+bool PlayerBodyStops(){ return (uint(g_pad1) & 8u) != 0u; }
 uint PlayerFpRecord(){ return uint(g_pad1) >> 4; }
 bool Lamp(RtLight l, Surface sf, out float3 d3, out float3 s3, out float3 L, out float dist, out float NL)
 {
@@ -116,13 +129,15 @@ bool Lamp(RtLight l, Surface sf, out float3 d3, out float3 s3, out float3 L, out
     float3 to = l.pos - sf.pos; float d2 = dot(to, to); dist = sqrt(d2); L = to * rsqrt(max(d2, 1e-12));
     if (dist >= l.radius) return false;                       // the game draws the light's volume: nothing outside it
     float x = saturate(dist / l.radius);
-    float att = pow(1.0 - saturate(l.atten.y * pow(x, l.atten.z) + l.atten.x), 2.2);
+    const bool carried = (l.flags & RT_LIGHT_SPOT) && l.exponent < 0;
+    float att = pow(1.0 - (carried ? x : saturate(l.atten.y * pow(x, l.atten.z) + l.atten.x)), 2.2);
     if (l.flags & RT_LIGHT_HEMI) { if (dot(-L, l.axis) <= 0) return false; }   // the hemisphere's volume
     if (l.flags & RT_LIGHT_BOX) {                              // the box's volume (the game draws a box light as a point light through a box-shaped stencil volume)
         RtLight b = g_lights[uint(l.exponent)]; float3 q = sf.pos - b.pos;
         if (any(abs(float3(dot(q, b.axis), dot(q, b.atten), dot(q, float3(b.radius, b.cosOuter, b.exponent)))) > b.color)) return false;
     }
     if (Torch(l)) att *= TorchCone(l, dot(-L, l.axis));
+    else if (carried) att *= CarriedBeam(l, dot(-L, l.axis)) * CarriedEgg(l, sf.V);
     else if (l.flags & RT_LIGHT_SPOT) {
         float cone = saturate(1.0 - (1.0 - saturate(dot(-L, l.axis))) / (1.0 - l.cosOuter));
         att *= min(pow(cone, l.exponent), 1.0);
@@ -372,7 +387,7 @@ void trace(uint3 id : SV_DispatchThreadID)
     else if (rays && !(l.flags & RT_LIGHT_NOSHADOW)) {
         float3 target = l.pos;
         float size = own ? PlayerLampSize() : LampSize(l);
-        uint keepBody = g_rtBody; if (own) g_rtBody = 0;
+        uint keepBody = g_rtBody; if (own && !PlayerBodyStops()) g_rtBody = 0;
         if (size > 0) { float3 t, b; Basis(pL, t, b); float a = Hash(px, g_frame, 7) * 6.2831853, rr = sqrt(Hash(px, g_frame, 8)) * min(size, 0.25 * pDist);
                                  target += t * (rr * cos(a)) + b * (rr * sin(a)); }
         float3 from = sf.pos + (pNL < 0 ? -sf.N : sf.N) * Bias(length(sf.pos - g_cameraPos));   // (hair lit from behind: from its far side, as the sun's pass does)

@@ -7,11 +7,11 @@ namespace n11 {
 // =====================================================================================================================
 // shared services
 // =====================================================================================================================
-inline HRESULT Device::MakeGraphicsRoot(bool withExtras)
+inline HRESULT Device::MakeGraphicsRoot(bool withExtras, bool withCut, bool withObjects)
 {
     HRESULT hr;
     {
-        D3D12_DESCRIPTOR_RANGE r[16] = {}; D3D12_ROOT_PARAMETER p[kRootGraphicsParams + kRootExtraCount] = {};
+        D3D12_DESCRIPTOR_RANGE r[16] = {}; D3D12_ROOT_PARAMETER p[kRootGraphicsParams + kRootExtraCount + 3] = {};
         static const D3D12_SHADER_VISIBILITY vis[5] = { D3D12_SHADER_VISIBILITY_VERTEX, D3D12_SHADER_VISIBILITY_PIXEL, D3D12_SHADER_VISIBILITY_HULL, D3D12_SHADER_VISIBILITY_DOMAIN, D3D12_SHADER_VISIBILITY_GEOMETRY };
         static const D3D12_DESCRIPTOR_RANGE_TYPE types[3] = { D3D12_DESCRIPTOR_RANGE_TYPE_CBV, D3D12_DESCRIPTOR_RANGE_TYPE_SRV, D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER }; static const UINT counts[3] = { kCbSlots, kSrvSlots, kSamplerSlots };
         for (int i = 0; i < 15; ++i) { r[i].RangeType = types[i % 3]; r[i].NumDescriptors = counts[i % 3]; p[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[i].DescriptorTable.NumDescriptorRanges = 1; p[i].DescriptorTable.pDescriptorRanges = &r[i]; p[i].ShaderVisibility = vis[i / 3]; }
@@ -20,15 +20,17 @@ inline HRESULT Device::MakeGraphicsRoot(bool withExtras)
             for (UINT reg = 0; reg < kCbSlots; ++reg) if (kRootCbMask >> reg & 1) { D3D12_ROOT_PARAMETER& x = p[kRootCbBase + st * kRootCbPerStage + RootCbSlot(reg)]; x.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV; x.Descriptor.ShaderRegister = reg; x.ShaderVisibility = vis[st]; }
         }
         r[15].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV; r[15].NumDescriptors = kUavSlots; p[kRootOmUav].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[kRootOmUav].DescriptorTable.NumDescriptorRanges = 1; p[kRootOmUav].DescriptorTable.pDescriptorRanges = &r[15]; p[kRootOmUav].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        static_assert(15 + 2 * 2 * kRootCbPerStage + 1 + 2 * kRootExtraCount <= 64, "a root signature has at most 64 words (a table: 1, a root descriptor: 2)");
+        static_assert(15 + 2 * 2 * kRootCbPerStage + 1 + 2 * (kRootExtraCount + 2) + 1 <= 64, "a root signature has at most 64 words (a table: 1, a root descriptor: 2)");
         // space 1, pixel stage: what replacement shaders with ShaderTable::kFlagExtra declare beyond the game's registers
         if (withExtras) for (UINT i = 0; i < kRootExtraCount; ++i) { D3D12_ROOT_PARAMETER& x = p[kRootExtra + i]; x.ParameterType = i == 2 ? D3D12_ROOT_PARAMETER_TYPE_CBV : D3D12_ROOT_PARAMETER_TYPE_SRV; x.Descriptor.ShaderRegister = i == 2 ? 0 : i; x.Descriptor.RegisterSpace = 1; x.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; }
-        D3D12_ROOT_SIGNATURE_DESC d = {}; d.NumParameters = kRootGraphicsParams + (withExtras ? kRootExtraCount : 0); d.pParameters = p; d.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        withCut = withCut && withExtras; if (withCut) { D3D12_ROOT_PARAMETER& x = p[kRootCut]; x.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV; x.Descriptor.ShaderRegister = 1; x.Descriptor.RegisterSpace = 1; x.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; p[kRootTint] = x; p[kRootTint].Descriptor.ShaderRegister = 2; }
+        withObjects = withObjects && withCut; if (withObjects) { D3D12_ROOT_PARAMETER& x = p[kRootObj]; x.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; x.Constants.ShaderRegister = 3; x.Constants.RegisterSpace = 1; x.Constants.Num32BitValues = 1; x.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; }
+        D3D12_ROOT_SIGNATURE_DESC d = {}; d.NumParameters = kRootGraphicsParams + (withExtras ? kRootExtraCount : 0) + (withCut ? 2 : 0) + (withObjects ? 1 : 0); d.pParameters = p; d.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
         ComPtr<ID3DBlob> blob, err;
         if (FAILED(hr = D3D12SerializeRootSignature(&d, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err))) return hr;
         if (FAILED(hr = d12->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(rootGraphics.ReleaseAndGetAddressOf())))) return hr;
     }
-    extras = withExtras; return S_OK;
+    extras = withExtras; cut = withCut; objects = withObjects; return S_OK;
 }
 // The space-1 parameters: the addresses N11_SetExtra gave. Without a scene the constants are zeros whatever was given,
 // so that no shader traces (their flags word reads 0): a ray query against no acceleration structure misses on one
@@ -184,7 +186,7 @@ struct DeviceCom final : ID3D11Device, IDXGIDevice1 {
     HRESULT STDMETHODCALLTYPE CreateDepthStencilView(ID3D11Resource* r, const D3D11_DEPTH_STENCIL_VIEW_DESC* desc, ID3D11DepthStencilView** out) override;
     // ---- shaders, layouts ----
     UINT ShaderId(const void* code, SIZE_T size, UINT64* key) { UINT64 h = HashBytes(code, size); *key = h; std::lock_guard<std::mutex> hold(core.stateLock); auto it = shaderIds.find(h); if (it != shaderIds.end()) return it->second; UINT id = core.nextId++; shaderIds[h] = id; return id; }
-    template <class S, class I> HRESULT MakeShader(const void* code, SIZE_T size, I** out, Stage stage) { if (!code || !size) return E_INVALIDARG; if (!out) return S_FALSE; S* s = new S(&core, code, size); s->s.id = ShaderId(code, size, &s->s.key); g_shaders.Attach(s->s, stage); core.PsoLiveAdd(s->s.key, s->s.bytes, s->s.dxil, s->s.dxilSize); *out = s; return S_OK; }   // (Attach: the same shader as DXIL, when the shader package has it)
+    template <class S, class I> HRESULT MakeShader(const void* code, SIZE_T size, I** out, Stage stage) { if (!code || !size) return E_INVALIDARG; if (!out) return S_FALSE; S* s = new S(&core, code, size); s->s.id = ShaderId(code, size, &s->s.key); g_shaders.Attach(s->s, stage); core.PsoLiveAdd(s->s.key, s->s.bytes, s->s.dxil, s->s.dxilSize); if (stage == kPS && s->s.dxil && core.cut) for (const UINT64 which : { kTops, kTint }) { auto t = std::make_unique<ShaderCore>(); t->bytes = s->s.bytes; t->info = s->s.info; t->id = s->s.id; t->key = s->s.key ^ which; g_shaders.Attach(*t, stage); if (t->dxil) { core.PsoLiveAdd(t->key, t->bytes, t->dxil, t->dxilSize); (which == kTops ? s->s.tops : s->s.tint) = std::move(t); } } s->s.exposes = s->s.key == 0xe5b0d36cd9656d73ull || s->s.key == 0xc940b927cacc00d2ull; /* HDRTonemapBlendCinematic, -Fade */ *out = s; return S_OK; }   // (Attach: the same shader as DXIL, when the shader package has it)
     HRESULT STDMETHODCALLTYPE CreateInputLayout(const D3D11_INPUT_ELEMENT_DESC* e, UINT n, const void*, SIZE_T, ID3D11InputLayout** out) override
     {
         if (!out) return S_FALSE; InputLayout* l = new InputLayout(&core); l->names.reserve(n); UINT64 h = 0x12345;
@@ -942,7 +944,7 @@ inline HRESULT Create(IDXGIAdapter* adapter, UINT flags, const DXGI_SWAP_CHAIN_D
     }
     d->core.dxil = g_shaders.Usable(d->core.d12.Get());   // (before the pipeline cache is opened: which file that is depends on it)
     if (d->core.dxil && g_shaders.ExtrasUsable(d->core.d12.Get())) {   // shaders with bindings in register space 1: the root signature gets their parameters (before any pipeline is made)
-        if (FAILED(hr = d->core.MakeGraphicsRoot(true))) { Log("native: root signature with the space-1 parameters -> 0x%08lx; the shaders that need them stay on the game's bytecode", hr); g_shaders.extraOn = false; d->core.MakeGraphicsRoot(false); }
+        if (FAILED(hr = d->core.MakeGraphicsRoot(true, g_shaders.cutEntries != 0, g_shaders.objEntries != 0))) { Log("native: root signature with the space-1 parameters -> 0x%08lx; the shaders that need them stay on the game's bytecode", hr); g_shaders.extraOn = false; d->core.MakeGraphicsRoot(false); }
         else Log("native: shader package: %u shaders with ray queries are in use; root parameters %u to %u are theirs (N11_SetExtra)", g_shaders.extraEntries, (UINT)kRootExtra, (UINT)kRootExtra + kRootExtraCount - 1);
     } else g_shaders.extraOn = false;
     if (!g_pipelineCacheSet) { wchar_t env[1024]; DWORD n = GetEnvironmentVariableW(L"N11_PIPELINE_CACHE", env, 1024); if (n && n < 1024) g_pipelineCachePath = env; }

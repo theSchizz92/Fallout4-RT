@@ -170,8 +170,34 @@ static void BounceTune()
     printf("\n"); BMode(B_OFF);
 }
 
+// ---- 8. the cache in some places only, its cells small round a point that is not the camera (the classic view outdoors: F4RHI_CLASSIC_BOUNCES) ----
+static void PlacesTests(const std::string& out)
+{
+    const rtp::CacheSettings base = cache.settings; const V3 centre = { kBx, 0, 150 }; SetLights({ TwoRoomLamp() }, centre); Opt q; q.scene = 4; q.lights = 1; q.flags = 0; const Camera b = CameraInB();
+    // a map of 64 x 64 cells of 64 units over both rooms; its corner in the cache's space (the test's plus kCacheOrigin)
+    rtp::CacheSettings m = base; m.placesOn = true; m.placesCell = 64; m.placesAt[0] = std::floor((kBx + kCacheOrigin[0]) / 64) * 64 - 2048; m.placesAt[1] = std::floor(kCacheOrigin[1] / 64) * 64 - 2048;
+    const auto fill = [&](auto in) { for (UINT& w : m.places) w = 0; for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) if (in(m.placesAt[0] + (x + 0.5f) * 64 - kCacheOrigin[0] - kBx, m.placesAt[1] + (y + 0.5f) * 64 - kCacheOrigin[1])) m.places[2 * y + (x >> 5)] |= 1u << (x & 31); };
+    const auto raw = [&](int mode, const Camera& c, const rtp::CacheSettings& s, long* live) { cache.settings = s; BMode(mode); BStill(c, q, false, 200); Img sum; for (int i = 0; i < 16; ++i) Accumulate(sum, BRaw(c, q, false)); Scale(sum, 1.0f / 16); long used = 0; if (live) CacheCount(&used, live); return sum; };
+    long lNone = 0, lAll = 0, lFull = 0, lA = 0, lFar = 0, lNear = 0; Img off = raw(B_OFF, b, base, nullptr); fill([](float, float) { return false; }); Img none = raw(B_ALWAYS, b, m, &lNone); fill([](float, float) { return true; }); Img full = raw(B_ALWAYS, b, m, &lFull); Img all = raw(B_ALWAYS, b, base, &lAll);
+    fill([](float x, float) { return x < -64; }); Img a = raw(B_ALWAYS, b, m, &lA);
+    printf("the cache in some places only (room B, before the denoiser, 16 frames): no cache %.5f; a map with no place %.5f (cells asked for: %ld); every place %.5f (%ld), without a map %.5f (%ld); room A alone %.5f (%ld)\n", MeanLum(off), MeanLum(none), lNone, MeanLum(full), lFull, MeanLum(all), lAll, MeanLum(a), lA);
+    Expect(RelError(none, off) < 1e-6 && lNone == 0, "a map with no place in it: the picture without the cache, pixel for pixel (difference %.7f), and no cell is made (%ld)", RelError(none, off), lNone);
+    Expect(std::fabs(MeanLum(full) / MeanLum(all) - 1) < 0.01 && std::fabs((double)lFull / lAll - 1) < 0.02, "a map with every place in it: the cache as it is without a map (%.4f of its light, %ld cells against %ld)", MeanLum(full) / MeanLum(all), lFull, lAll);
+    Expect(MeanLum(a) > MeanLum(off) * 1.02 && MeanLum(a) < 0.9 * MeanLum(all) && lA < lAll, "one room alone: between the two (%.5f), with fewer cells (%ld)", MeanLum(a), lA);
+    // seen from 5300 units away, as the classic view is: cells sized by the camera are 128 units, by the player 16
+    { rtp::CacheSettings s = base; Img x = raw(B_ALWAYS, b, s, nullptr); s.nearOn = true; s.nearAt[0] = b.eye.x; s.nearAt[1] = b.eye.y; s.nearAt[2] = b.eye.z; Img y = raw(B_ALWAYS, b, s, nullptr); Expect(BlockError16(x, y) < 0.04 && std::fabs(MeanLum(x) / MeanLum(y) - 1) < 0.03, "cells sized by a point where the camera is: the picture as it was (%.4f of its light, %.4f from it in blocks; the same picture made twice: %.4f)", MeanLum(y) / MeanLum(x), BlockError16(x, y), BlockError16(raw(B_ALWAYS, b, base, nullptr), x));
+      s.nearAt[1] = b.eye.y - 5300; Img z = raw(B_ALWAYS, b, s, &lFar); s.nearAt[1] = b.eye.y; raw(B_ALWAYS, b, s, &lNear); Img ref = PathRef(b, q, 16);
+      printf("    cells sized by a point 5300 units away: %ld, picture %.4f of the 16-bounce reference, %.4f from it in blocks; by the player in the room: %ld, %.4f, %.4f\n", lFar, MeanLum(z) / MeanLum(ref), BlockError16(z, ref), lNear, MeanLum(y) / MeanLum(ref), BlockError16(y, ref));
+      Expect(lNear > 4 * lFar && BlockError16(y, ref) < BlockError16(z, ref), "cells are the smallest round the player, however far the camera is: %ld against %ld, and nearer the reference (%.4f against %.4f in blocks)", lNear, lFar, BlockError16(y, ref), BlockError16(z, ref)); }
+    // how long it takes to settle: the cache empty (after a coc), the room as it stands. Mean of what the pass makes, each frame against the settled one
+    { cache.settings = m; for (UINT& w : cache.settings.places) w = ~0u; BMode(B_ALWAYS); BReset(false); double at[7] = {}; const int when[7] = { 1, 2, 4, 8, 16, 32, 64 }; for (int i = 1, k = 0; i <= 64; ++i) { Img x = BRaw(b, q, false); if (i == when[k]) at[k++] = MeanLum(x); } const double end = MeanLum(all);
+      printf("    settling from an empty cache, share of the settled light in frame 1, 2, 4, 8, 16, 32, 64: %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", at[0] / end, at[1] / end, at[2] / end, at[3] / end, at[4] / end, at[5] / end, at[6] / end); Expect(at[5] / end > 0.9, "settled to 90 %% after 32 frames from nothing (%.3f)", at[5] / end); }
+    cache.settings = base; BMode(B_OFF);
+}
+
 static void BounceTests(const std::string& out)
 {
+    if (getenv("RT_BOUNCE_PLACES_ONLY")) { PlacesTests(out); SetLights({ PointLight({ -150, 200, 300 }, 450, 4.0f, 3.2f, 2.0f) }, { 0, 0, 0 }); return; }
     if (getenv("RT_BOUNCE_TUNE")) { BounceTune(); return; }
     printf("\n==== the radiance cache: every bounce, on screen or not (trace grid; cells %.0f units, table %.0f MB) ====\n", cache.settings.cell, cache.Bytes() / 1048576.0);
     const rtp::CacheSettings base = cache.settings; const rtp::RestirSettings rbase = restir.settings;
@@ -330,6 +356,6 @@ static void BounceTests(const std::string& out)
         printf("last frame's lit picture at on-screen hits (room B): mean %.4f without the cache, %.4f with it at the misses; the 16-bounce reference %.4f\n", m[0], m[1], r16);
         Expect(m[1] > m[0] && m[1] < 1.08 * r16, "the lit picture and the cache together do not count light twice: %.4f, between the picture alone (%.4f) and 1.08 x the reference (%.4f)", m[1], m[0], r16);
     }
-    BMode(B_OFF); cache.settings = base; restir.settings = rbase;
+    PlacesTests(out); BMode(B_OFF); cache.settings = base; restir.settings = rbase;
     SetLights({ PointLight({ -150, 200, 300 }, 450, 4.0f, 3.2f, 2.0f) }, { 0, 0, 0 });
 }

@@ -17,7 +17,7 @@ int main()
     auto get = reinterpret_cast<int (__cdecl*)(int, char*, int)>(GetProcAddress(dll, "F4RHI_OptionGet"));
     auto set = reinterpret_cast<int (__cdecl*)(int, const char*)>(GetProcAddress(dll, "F4RHI_OptionSet"));
     if (!count || !find || !info || !get || !set) { printf("FAIL: an F4RHI_Option export is missing\n"); return 1; }
-    const int n = count(); CHECK(n == 53); char v[64];
+    const int n = count(); CHECK(n == 61); char v[64];
     for (int i = 0; i < n; ++i) {
         F4RhiOptionInfo in = {}; in.size = sizeof in; CHECK(info(i, &in) == 1); CHECK(get(i, v, sizeof v) >= 0); CHECK(find(in.name) == i);
         printf("%2d %-26s %-7s %-8s %-12s %s\n", i, in.name, in.type == 0 ? "toggle" : in.type == 1 ? "choice" : "slider", in.cls == 0 ? "live" : "restart", v[0] ? v : "(unset)", in.label);
@@ -25,8 +25,8 @@ int main()
     F4RhiOptionInfo tiny = {}; tiny.size = 8; CHECK(info(0, &tiny) == 0); CHECK(info(n, &tiny) == 0); CHECK(get(-1, v, sizeof v) == -1);
     // every live option takes a value and reports "applied" (1); every restart option reports "saved" (2)
     const struct { const char* name; const char* value; int want; } sets[] = {
-        { "F4RHI_GODRAYS_SCALE", "20", 1 }, { "F4RHI_LIGHTFILL_SCALE", "0.5", 1 }, { "F4RHI_LIGHTSHADOWS_SHADE", "40", 1 }, { "F4RHI_CASTER_RANGE", "12000", 1 }, { "F4RHI_PLAYERSHADOW", "1", 1 }, { "F4RHI_GI_INDOORS", "2", 1 }, { "F4RHI_GI_INDOORS", "3", 0 }, { "F4RHI_PIPBOYLIGHT_MODE", "2", 1 }, { "F4RHI_PIPBOYLIGHT_MODE", "3", 0 },
-        { "F4RHI_FPSCAP", "120", 1 }, { "F4RHI_HDR_COLOUR", "40", 1 }, { "F4RHI_HDR_COLOUR", "101", 0 }, { "F4RHI_FAR_COLOUR", "1", 1 }, { "F4RHI_GI_COLOUR", "25", 1 }, { "F4RHI_GI_SUNSCALE", "2", 1 }, { "F4RHI_GI_SUNSCALE", "5", 0 }, { "F4RHI_DLSS_RR_HUE", "0", 1 }, { "F4RHI_DLSS_RR_HUE", "101", 0 }, { "F4RHI_FAR_COLOUR", "0.4", 0 }, { "F4RHI_LOADSCALE", "1", 1 }, { "F4RHI_PIPBOYSCALE", "2", 1 }, { "F4RHI_POSTSCALE", "1", 1 }, { "F4RHI_FLARESCALE", "1", 1 },
+        { "F4RHI_GODRAYS_SCALE", "20", 1 }, { "F4RHI_LIGHTFILL_SCALE", "0.5", 1 }, { "F4RHI_LIGHTSHADOWS_SHADE", "40", 1 }, { "F4RHI_CASTER_RANGE", "12000", 1 }, { "F4RHI_PLAYERSHADOW", "1", 1 }, { "F4RHI_GI_INDOORS", "2", 1 }, { "F4RHI_GI_INDOORS", "3", 0 }, { "F4RHI_CLASSIC_BOUNCES", "2", 1 }, { "F4RHI_CLASSIC_BOUNCES", "3", 0 }, { "F4RHI_PIPBOYLIGHT_MODE", "2", 1 }, { "F4RHI_PIPBOYLIGHT_MODE", "3", 0 },
+        { "F4RHI_FPSCAP", "120", 1 }, { "F4RHI_COUNTER", "1", 1 }, { "F4RHI_COUNTER", "0", 1 }, { "F4RHI_HDR_COLOUR", "40", 1 }, { "F4RHI_HDR_COLOUR", "101", 0 }, { "F4RHI_FAR_COLOUR", "1", 1 }, { "F4RHI_GI_COLOUR", "25", 1 }, { "F4RHI_GI_SUNSCALE", "2", 1 }, { "F4RHI_GI_SUNSCALE", "5", 0 }, { "F4RHI_DLSS_RR_HUE", "0", 1 }, { "F4RHI_DLSS_RR_HUE", "101", 0 }, { "F4RHI_FAR_COLOUR", "0.4", 0 }, { "F4RHI_LOADSCALE", "1", 1 }, { "F4RHI_PIPBOYSCALE", "2", 1 }, { "F4RHI_POSTSCALE", "1", 1 }, { "F4RHI_FLARESCALE", "1", 1 },
         { "F4RHI_DLSS", "quality", 2 }, { "F4RHI_DLSS_RR", "1", 2 }, { "F4RHI_HDR", "1", 2 }, { "F4RHI_SHADOWS", "1", 2 }, { "F4RHI_GI", "1", 2 }, { "F4RHI_REFLEX", "2", 2 }, { "F4RHI_FG", "2", 2 }, { "F4RHI_FG", "5", 0 }, { "F4RHI_PLACED", "2", 2 }, { "F4RHI_LOADHOLD", "5", 2 },
         { "F4RHI_DLSS", "ultra", 0 }, { "F4RHI_HDR_PAPERWHITE", "20", 0 }, { "F4RHI_SMOOTH", "yes", 0 } };
     for (const auto& s : sets) { const int i = find(s.name); const int r = i >= 0 ? set(i, s.value) : -1; if (r != s.want) { printf("FAIL: %s=%s answered %d, wanted %d\n", s.name, s.value, r, s.want); ++g_fail; }
@@ -43,11 +43,11 @@ int main()
             printf("row %2d id %08x type %d value %.3f %s", rows, r.id, r.movieType, r.value, r.text); for (int c = 0; c < r.choiceCount; ++c) printf(" [%s]", r.choices[c]); printf("\n");
             CHECK(r.id >= 0xFF400000u && r.id < 0xFF400100u); CHECK(r.movieType >= 0 && r.movieType <= 2); CHECK((r.movieType == 1) == (r.choiceCount > 0)); CHECK(r.value >= 0 && (r.movieType == 1 || r.value <= 1));
         }
-        CHECK(rows == 39);   // the 26 live options that menus offer and 13 restart ones
+        CHECK(rows == 41);   // the 28 live options that menus offer and 13 restart ones
         {   // the order (options.h MenuOrder): every offered live option once, the list followed exactly, an option below the one it needs
             int places = 0; const f4opt::MenuPlace* k = f4opt::MenuOrder(&places); int at[64], live = 0, liveRows = 0; CHECK(places == rows);
             for (int i = 0; i < rows; ++i) { r.size = sizeof r; rowOf(i, &r); at[i] = (int)(r.id - 0xFF400000u); for (int j = 0; j < i; ++j) CHECK(at[j] != at[i]); F4RhiOptionInfo oi = {}; oi.size = sizeof oi; CHECK(info(at[i], &oi)); liveRows += oi.cls == 0; if (i < places && strcmp(k[i].name, oi.name)) { printf("FAIL: row %d is %s, the order says %s\n", i, oi.name, k[i].name); ++g_fail; } }
-            for (int i = 0; i < n; ++i) { F4RhiOptionInfo oi = {}; oi.size = sizeof oi; info(i, &oi); live += oi.cls == 0 && (!oi.offered || oi.offered[0]); } CHECK(live == liveRows);
+            for (int i = 0; i < n; ++i) { F4RhiOptionInfo oi = {}; oi.size = sizeof oi; info(i, &oi); live += oi.cls == 0 && strcmp(oi.group, "Gameplay") && (!oi.offered || oi.offered[0]); } CHECK(live == liveRows);
             auto rowNamed = [&](const char* name) { for (int i = 0; i < places; ++i) if (!strcmp(k[i].name, name)) return i; return -1; };
             for (int i = 0; i < places; ++i) if (k[i].under[0]) {   // up through its parents: each stands above, and every row between belongs under it too
                 const int p = rowNamed(k[i].under); CHECK(p >= 0 && p < i);
@@ -57,6 +57,12 @@ int main()
             static Row all[64]; static char texts[64][96], names[64][8][40];
             for (int i = 0; i < rows; ++i) { all[i].size = sizeof(Row); rowOf(i, &all[i]); strcpy_s(texts[i], all[i].text); for (int c = 0; c < all[i].choiceCount; ++c) strcpy_s(names[i][c], all[i].choices[c]); }
             for (int i = 0; i < rows; ++i) { CHECK(!strcmp(texts[i], all[i].text)); for (int c = 0; c < all[i].choiceCount; ++c) CHECK(!strcmp(names[i][c], all[i].choices[c])); for (int j = 0; j < i; ++j) CHECK(all[i].text - all[j].text >= 96 || all[j].text - all[i].text >= 96); }
+        }
+        {   // the classic view's rows stand on Settings > Gameplay (group "Gameplay") and on no other page; the switches that were withdrawn on none
+            const char* const ours[] = { "F4RHI_CLASSIC_SELF", "F4RHI_CLASSIC_WASD", "F4RHI_CLASSIC_SECTIONS", "F4RHI_CLASSIC_PIPLIGHT", "F4RHI_CLASSIC_BOUNCES" }; for (const char* name : ours) {
+                const int at = find(name); F4RhiOptionInfo oi = {}; oi.size = sizeof oi; CHECK(at >= 0 && info(at, &oi) && oi.cls == 0 && !strcmp(oi.group, "Gameplay")); CHECK((oi.offered && !oi.offered[0]) == !strcmp(name, "F4RHI_CLASSIC_BOUNCES"));
+                for (int i = 0; i < rows; ++i) { r.size = sizeof r; rowOf(i, &r); CHECK(r.id != 0xFF400000u + (unsigned)at); } }
+            const int at = find("F4RHI_CLASSIC_PIPLIGHT"); CHECK(change(0xFF400000u + at, 2.0) == 1 && get(at, v, sizeof v) > 0 && !strcmp(v, "0")); CHECK(change(0xFF400000u + at, 1.0) == 1 && get(at, v, sizeof v) > 0 && !strcmp(v, "1")); CHECK(change(0xFF400000u + at, 0.0) == 1 && get(at, v, sizeof v) > 0 && !strcmp(v, "2"));   // its three steps: beam (at first), all round, off
         }
         for (int i = 0; i < rows; ++i) { r.size = sizeof r; rowOf(i, &r); F4RhiOptionInfo oi = {}; oi.size = sizeof oi; CHECK(info((int)(r.id - 0xFF400000u), &oi)); CHECK(!oi.offered || oi.offered[0]); CHECK(strcmp(oi.name, "F4RHI_PLAYERSHADOW") != 0); if (!strcmp(oi.name, "F4RHI_GI")) CHECK(r.movieType == 2 && r.choiceCount == 0 && r.value == 1.0); CHECK((strstr(r.text, "(restart)") != nullptr) == (oi.cls == 1)); }
         const unsigned base = 0xFF400000u; const int dlssAt = find("F4RHI_DLSS"), raysAt = find("F4RHI_GODRAYS_SCALE"), softAt = find("F4RHI_SOFTSHADOWS"), capAt = find("F4RHI_FPSCAP"), reachAt = find("F4RHI_CASTER_RANGE"), shadeAt = find("F4RHI_LIGHTSHADOWS_SHADE");

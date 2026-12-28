@@ -1,0 +1,6 @@
+# Builds backs_test (backs_test.cpp) into .local\objid (ignored by git).
+$ErrorActionPreference = 'Stop'; $here = Split-Path -Parent $MyInvocation.MyCommand.Path; $out = Join-Path $here '..\..\..\.local\objid'; New-Item -ItemType Directory -Force $out | Out-Null; $out = (Resolve-Path $out).Path
+$dxc = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\dxc.exe" | Sort-Object FullName | Select-Object -Last 1).FullName; $src = Join-Path $here 'backs_test.hlsl'
+foreach ($s in @(@('vs_6_5','VSMain','backs_vs'), @('ps_6_5','PSMain','backs_ps'))) { & $dxc -nologo -T $s[0] -E $s[1] -O3 -Fh (Join-Path $out ($s[2] + '.h')) $src | Out-Null; if ($LASTEXITCODE) { throw "dxc failed on $($s[1])" } }
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+cmd /c ('"' + $vs + '\VC\Auxiliary\Build\vcvars64.bat" >nul && cl /nologo /std:c++17 /O2 /MT /EHsc /W3 /I"' + $out + '" "' + $here + '\backs_test.cpp" /Fo"' + $out + '\\" /Fe"' + $out + '\backs_test.exe" /link d3d12.lib dxgi.lib dxguid.lib'); if ($LASTEXITCODE) { throw 'build failed' }

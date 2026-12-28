@@ -12,9 +12,10 @@ struct CacheCb {                   // rt_cache.hlsli: CacheCb
     float levelDist; UINT mask, frame, flags;
     float scale, jitter; UINT history, budget;
     UINT evict, maxSamples; float spare; UINT debug;
+    float near_[4], map[4]; UINT places[128];
 };
-static_assert(sizeof(CacheCb) == 64, "CacheCb must match rt_cache.hlsli");
-enum : UINT { RC_RECURSE = 1, RC_ALWAYS = 2, RC_NOVIS = 4, RC_CHECK_ALL = 8, RC_ADD = 16, kWords = 12, kRow = 1024, kCbSlots = 64, kCbSize = 256 };
+static_assert(sizeof(CacheCb) == 608, "CacheCb must match rt_cache.hlsli");
+enum : UINT { RC_RECURSE = 1, RC_ALWAYS = 2, RC_NOVIS = 4, RC_CHECK_ALL = 8, RC_ADD = 16, RC_AROUND = 32, RC_ONLYAT = 64, kWords = 12, kRow = 1024, kCbSlots = 64, kCbSize = 768 };
 }
 
 bool RadianceCache::Init(ID3D12Device5* device, ID3D12RootSignature* passesRoot, UINT log2Cells)
@@ -41,7 +42,8 @@ void RadianceCache::Attach(Frame& frame, const float origin[3])
     const CacheSettings& s = settings; CacheCb c = {};
     memcpy(c.origin, origin, sizeof c.origin); c.cell = s.cell > 0.5f ? s.cell : 0.5f; c.levelDist = s.levelDistance > 1 ? s.levelDistance : 1;
     c.mask = cells_ - 1; c.frame = ++frame_;
-    c.flags = (s.everyBounce ? RC_RECURSE : 0) | (s.mode >= 2 ? RC_ALWAYS : 0) | (s.visibility ? 0 : RC_NOVIS) | (s.checkEveryHit ? RC_CHECK_ALL : 0) | (s.addToAmbient ? RC_ADD : 0);
+    c.flags = (s.everyBounce ? RC_RECURSE : 0) | (s.mode >= 2 ? RC_ALWAYS : 0) | (s.visibility ? 0 : RC_NOVIS) | (s.checkEveryHit ? RC_CHECK_ALL : 0) | (s.addToAmbient ? RC_ADD : 0) | (s.nearOn ? RC_AROUND : 0) | (s.placesOn ? RC_ONLYAT : 0);
+    memcpy(c.near_, s.nearAt, sizeof s.nearAt); if (s.placesOn) { c.map[0] = s.placesAt[0]; c.map[1] = s.placesAt[1]; c.map[2] = 1 / (s.placesCell > 1 ? s.placesCell : 1.0f); memcpy(c.places, s.places, sizeof c.places); }
     c.scale = s.scale >= 0 ? s.scale : 0; c.jitter = s.jitter < 0 ? 0 : s.jitter > 1 ? 1 : s.jitter;
     c.history = s.history < 1 ? 1 : s.history > 1024 ? 1024 : s.history; c.budget = s.budget < 1024 ? 1024 : s.budget;
     c.evict = s.evictAfter < 2 ? 2 : s.evictAfter > 4000 ? 4000 : s.evictAfter; c.maxSamples = s.maxSamples < 1 ? 1 : s.maxSamples > 64 ? 64 : s.maxSamples; c.debug = s.debug;

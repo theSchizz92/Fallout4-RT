@@ -133,7 +133,7 @@ inline void Context::GeoEnd()
 // The stage's resource-view table for what the run has bound, found by content among those this list already has.
 __declspec(noinline) inline void Context::GeoBindSrvTable(UINT s)
 {
-    GeoState& g = geo; const StageState& st = stage[s ? kPS : kVS]; const ShaderInfo& in = st.shader->info; ShaderResourceView* const* views = g.srv[s];
+    GeoState& g = geo; StageState& st = stage[s ? kPS : kVS]; const ShaderInfo& in = st.shader->info; ShaderResourceView* const* views = g.srv[s];
     UINT64 h = 0x9e3779b97f4a7c15ull ^ st.shader->id;
     for (UINT64 m = in.srvMask; m; m &= m - 1) { unsigned long i; _BitScanForward64(&i, m); h = (h ^ (views[i] ? views[i]->id : 0u)) * 0xff51afd7ed558ccdull; h ^= h >> 32; }
     if (!h) h = 1;
@@ -147,7 +147,7 @@ __declspec(noinline) inline void Context::GeoBindSrvTable(UINT s)
         dev->d12->CopyDescriptors(1, &cpu, &in.srvCount, in.srvCount, src, nullptr, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         t.hash = h; t.recId = rec->id; t.gpu = gpu.ptr;
     }
-    rec->list->SetGraphicsRootDescriptorTable((s ? 3u : 0u) + 1, gpu);
+    rec->list->SetGraphicsRootDescriptorTable((s ? 3u : 0u) + 1, gpu); st.srvTableGpu = gpu.ptr;
 }
 
 // What a packet puts into the Direct3D 11 state as the calls would: state objects, samplers, vertex and index buffers.
@@ -181,19 +181,32 @@ __forceinline bool Context::GeoApplyState(const F4GeoDraw& p, UINT& streamsOut)
     streamsOut = streams; return newBuffer;
 }
 
+// The parts of a mesh that are lit (N11_SetTint), for a packet: as PrepareDraw has it. A mesh drawn in several pieces has other constants for each.
+inline bool Context::TintDraw(UINT start, ID3D12GraphicsCommandList* list)
+{
+    const D3D12_GPU_VIRTUAL_ADDRESS a = dev->tintFor(static_cast<ID3D11Buffer*>(ib), ibOffset + (UINT64)start * (ibFormat == DXGI_FORMAT_R32_UINT ? 4 : 2)); if (a) list->SetGraphicsRootConstantBufferView(kRootTint, a); return a != 0;
+}
+inline void Context::TintPacket(const F4GeoDraw& p, ID3D12GraphicsCommandList* list)
+{
+    UINT i = 0; while (i < p.drawCount && !p.indexCount[i]) ++i; const bool lit = i < p.drawCount && geo.indexed && ib && dev->tintFor && stage[kPS].shader && stage[kPS].shader->tint && CutHere() && TintDraw(p.startIndex ? p.startIndex[i] : 0, list);
+    if (lit != (tintHere != 0)) dirtyPipeline = true; tintHere = lit ? 1 : 0;
+}
 inline void Context::GeoDraw(const F4GeoDraw& p)
 {
     GeoState& g = geo; if (!g.active) return;
     hitch::Scope hs(hitch::kDraw);
     ++g.count;
-    if (g.split && (g.capturing || (g.count > g.from && openQueries.empty() && !predicate))) { GeoCapture(p); return; }   // worker threads record it (below)
+    const bool lights = dev->tintOn.load(std::memory_order_relaxed); if (tintHere && !lights) { tintHere = 0; dirtyPipeline = true; }
+    if (g.split && (g.capturing || (!lights && !(dev->maskOn.load(std::memory_order_relaxed) && CutHere()) && g.count > g.from && openQueries.empty() && !predicate))) { GeoCapture(p); return; }   // worker threads record it (below)
     Note("packet", statGeoPackets); ++statGeoPackets; StageState& vs = stage[kVS]; StageState& ps = stage[kPS];
     // ---- 1. what goes into the Direct3D 11 state as the calls would put it ----
-    UINT streams; bool newBuffer = GeoApplyState(p, streams);
+    UINT streams; bool newBuffer = GeoApplyState(p, streams); Person(&p);
     // ---- 2. the list: prepared again when it, or a resource's state, changed since the last packet ----
     if (!rec || rec->id != g.recId || dirtyStates || dirtyTargets || !graphicsRootSet || vs.dirtySrv || (ps.dirtySrv && ps.shader)) { GeoReconcile(); if (!GeoSync()) return; newBuffer = true; }
     ID3D12GraphicsCommandList* list = rec->list.Get();
+    if (lights) TintPacket(p, list);   // parts of this mesh are lit
     if (dirtyPipeline || !currentPso) {
+        if (dev->cut) { const D3D12_GPU_VIRTUAL_ADDRESS c = CutAddress(); if (c != cutSeen) { cutSeen = c; list->SetGraphicsRootConstantBufferView(kRootCut, c); } }   // as in PrepareDraw
         ID3D12PipelineState* pso = Pipeline(); dirtyPipeline = false;
         if (psoSkip) { currentPso = nullptr; dirtyPipeline = true; return; }   // F4RHI_PSOASYNC=2: a worker is making it; the packet is left out and the next one asks again
         if (pso != currentPso) { currentPso = pso; if (pso) list->SetPipelineState(pso); }
@@ -259,8 +272,15 @@ inline void Context::GeoDraw(const F4GeoDraw& p)
     }
     dirtyStates = statesWere;
     if (!draw) return;
-    UINT n = 0;
-    if (g.indexed) { for (UINT i = 0; i < p.drawCount; ++i) if (p.indexCount[i]) { list->DrawIndexedInstanced(p.indexCount[i], 1, p.startIndex ? p.startIndex[i] : 0, 0, 0); ++n; } }
+    UINT n = 0; bool pieces = false;
+    if (dev->objects) {   // what is cut open by placed objects
+        UINT state = 0; const void* b2 = p.vsGeomBytes ? p.vsGeom : g.last[kGeoVsB2]; const UINT bytes = p.vsGeomBytes ? p.vsGeomBytes : g.lastBytes[kGeoVsB2]; pieces = !tintHere && ObjOn() && ObjPieces(&p, g.indexed, p.drawCount, p.startIndex, p.indexCount, b2, bytes, &state); if (tintHere && ObjOn()) { bool somebody; state = PersonOf(&p, &somebody); } if (!pieces) ObjState(state, list);
+        else { for (const ObjPiece& x : objPieces) { ObjState(x.state, list); ++n; if (g.indexed) { list->DrawIndexedInstanced(x.count, 1, (p.startIndex ? p.startIndex[x.draw] : 0) + x.first, 0, 0); continue; } if ((a = ObjConstants(b2, bytes, x.first)) == 0) continue; list->SetGraphicsRootConstantBufferView(kRootCbBase + 2, a); list->DrawInstanced(x.count, 1, 0, 0); }
+            if (!g.indexed) list->SetGraphicsRootConstantBufferView(kRootCbBase + 2, vs.cbAddr[2]); }
+    }
+    if (pieces) { if (g.indexed && dev->maskOn.load(std::memory_order_relaxed)) for (UINT i = 0; i < p.drawCount; ++i) if (p.indexCount[i]) MaskDraw(p.indexCount[i], p.startIndex ? p.startIndex[i] : 0, 0, p.boneBytes ? p.bonesCur : nullptr, p.vsGeomBytes ? p.vsGeom : nullptr); }
+    else if (g.indexed) { for (UINT i = 0; i < p.drawCount; ++i) if (p.indexCount[i]) { if (tintHere && i) TintDraw(p.startIndex ? p.startIndex[i] : 0, list); list->DrawIndexedInstanced(p.indexCount[i], 1, p.startIndex ? p.startIndex[i] : 0, 0, 0); ++n; }
+        if (dev->maskOn.load(std::memory_order_relaxed)) for (UINT i = 0; i < p.drawCount; ++i) if (p.indexCount[i]) MaskDraw(p.indexCount[i], p.startIndex ? p.startIndex[i] : 0, 0, p.boneBytes ? p.bonesCur : nullptr, p.vsGeomBytes ? p.vsGeom : nullptr); }
     else for (UINT i = 0; i < p.drawCount; ++i) if (p.indexCount[i]) { list->DrawInstanced(p.indexCount[i], 1, p.startIndex ? p.startIndex[i] : 0, 0); ++n; }
     rec->draws += n; statDraws += n; statGeoDraws += n;
 }
@@ -269,7 +289,7 @@ inline void Context::GeoDraw(const F4GeoDraw& p)
 // packets recorded on worker threads (F4RHI_GEO_WORKERS=<n>; see the note at Context::GeoHead)
 // =====================================================================================================================
 // A packet in a chunk: one word of flags and counts, then what the flags name, in this order.
-enum : UINT { kRecPso = 1, kRecScissor = 2, kRecScissorOn = 4, kRecBlend = 8, kRecStencil = 16, kRecSampler = 32, kRecB9 = 64, kRecB10 = 128, kRecVsB2 = 256, kRecPsB2 = 512, kRecVb1 = 1024, kRecVb2 = 2048, kRecIb = 4096 };
+enum : UINT { kRecPso = 1, kRecScissor = 2, kRecScissorOn = 4, kRecBlend = 8, kRecStencil = 16, kRecSampler = 32, kRecB9 = 64, kRecB10 = 128, kRecVsB2 = 256, kRecPsB2 = 512, kRecVb1 = 1024, kRecVb2 = 2048, kRecIb = 4096, kRecObj = 8192 };   // kRecObj: what kRootObj is to be. A packet drawn in pieces (Context::ObjPieces) is a record without draws and one more for each piece
 static_assert(sizeof(D3D12_VERTEX_BUFFER_VIEW) == 16 && sizeof(D3D12_INDEX_BUFFER_VIEW) == 16, "buffer views are written to chunks as two words");
 
 inline void Context::GeoSetup()
@@ -296,7 +316,7 @@ inline void Context::GeoSnapshot(GeoHead& h)
 {
     GeoState& g = geo;
     if (dirtyPipeline || !currentPso) { currentPso = Pipeline(); dirtyPipeline = false; if (psoSkip) { currentPso = nullptr; dirtyPipeline = true; } }
-    h.pso = currentPso; h.samplerHeap = dev->samplerHeap.Get(); if (dev->extras) dev->Extras(h.extra);
+    h.pso = currentPso; h.samplerHeap = dev->samplerHeap.Get(); if (dev->extras) dev->Extras(h.extra); h.cut = cutCaptured = dev->cut ? CutAddress() : 0;
     h.rtCount = rtCount; for (UINT i = 0; i < rtCount; ++i) h.rtv[i] = rtv[i] ? rtv[i]->handle : dev->nullRtv;
     h.hasDsv = dsv != nullptr; if (dsv) h.dsv = dsv->handle;
     h.viewportCount = viewportCount; memcpy(h.viewports, viewports, sizeof h.viewports); h.scissorCount = scissorCount; memcpy(h.scissors, scissors, sizeof h.scissors);
@@ -327,7 +347,7 @@ inline void Context::GeoSnapshot(GeoHead& h)
 inline void Context::GeoChunkNew()
 {
     GeoChunk* c; if (geoFreeChunks.empty()) c = new GeoChunk; else { c = geoFreeChunks.back(); geoFreeChunks.pop_back(); }
-    c->used = c->packets = 0; cap.chunk = c; cap.w = c->words.get(); cap.end = cap.w + kGeoChunkWords; cap.packets = 0;
+    c->used = c->packets = 0; cap.chunk = c; cap.w = c->words.get(); cap.end = cap.w + kGeoChunkWords; cap.packets = 0; cap.obj = 0;
     GeoSnapshot(c->head);
 }
 // Hands the chunk being written to the worker threads. It belongs to the open list's segment from here on.
@@ -373,7 +393,7 @@ inline bool Context::GeoCaptureStart(bool restart)
 inline void Context::GeoCapture(const F4GeoDraw& p)
 {
     GeoState& g = geo; Note("packet", statGeoPackets); ++statGeoPackets; StageState& vs = stage[kVS]; StageState& ps = stage[kPS];
-    UINT streams; bool newBuffer = GeoApplyState(p, streams);
+    UINT streams; bool newBuffer = GeoApplyState(p, streams); Person(&p);
     if (!g.capturing) { if (!GeoCaptureStart(false)) return; newBuffer = true; }
     else if (dirtyTargets || dirtyViewport || dirtyTopology || vs.dirtySrv || (ps.dirtySrv && ps.shader)) { if (!GeoCaptureStart(true)) return; newBuffer = true; }   // a binding call inside the run
     bool sampler = false;
@@ -385,8 +405,10 @@ inline void Context::GeoCapture(const F4GeoDraw& p)
             else if (t != cap.samplerTable[1]) { cap.samplerTable[1] = t; sampler = true; }
         }
     }
-    if (cap.packets >= geoChunkPackets || cap.w + 64 + p.texCount + p.resCount + p.drawCount > cap.end || (!streams && dirtyVb)) {
-        if (64 + p.texCount + p.resCount + p.drawCount > kGeoChunkWords) return;   // (no such packet exists)
+    UINT objState = 0, objWords = 0; const void* b2 = nullptr; UINT b2Bytes = 0; bool pieces = false;
+    if (dev->objects && ObjOn()) { b2 = p.vsGeomBytes ? p.vsGeom : g.last[kGeoVsB2]; b2Bytes = p.vsGeomBytes ? p.vsGeomBytes : g.lastBytes[kGeoVsB2]; pieces = ObjPieces(&p, g.indexed, p.drawCount, p.startIndex, p.indexCount, b2, b2Bytes, &objState); if (pieces) objWords = (UINT)objPieces.size() * 4 + 2; }
+    if (cap.packets >= geoChunkPackets || (dev->cut && CutAddress() != cutCaptured) || cap.w + 64 + p.texCount + p.resCount + p.drawCount + objWords > cap.end || (!streams && dirtyVb)) {
+        if (64 + p.texCount + p.resCount + p.drawCount + objWords > kGeoChunkWords) return;   // (no such packet exists)
         GeoChunkFlush(); GeoChunkNew(); sampler = false;
     }
     UINT64* w = cap.w; UINT64* const head = w++; UINT flags = 0;
@@ -451,8 +473,13 @@ inline void Context::GeoCapture(const F4GeoDraw& p)
         }
     }
     UINT n = 0;
-    if (draw) for (UINT i = 0; i < p.drawCount; ++i) if (p.indexCount[i]) { *w++ = p.indexCount[i] | (UINT64)(p.startIndex ? p.startIndex[i] : 0) << 32; ++n; }
+    if (dev->objects && draw && !pieces && objState != cap.obj) { flags |= kRecObj; *w++ = cap.obj = objState; }
+    if (draw && !pieces) for (UINT i = 0; i < p.drawCount; ++i) if (p.indexCount[i]) { *w++ = p.indexCount[i] | (UINT64)(p.startIndex ? p.startIndex[i] : 0) << 32; ++n; }
     *head = flags | (UINT64)views << 16 | (UINT64)n << 24;
+    if (pieces && draw) {   // what is cut open by placed objects: a record for each piece
+        for (const ObjPiece& x : objPieces) { UINT f = kRecObj; UINT64* const h = w++; if (!g.indexed) { if ((a = ObjConstants(b2, b2Bytes, x.first)) == 0) { --w; continue; } f |= kRecVsB2; *w++ = a; } *w++ = cap.obj = x.state; *w++ = x.count | (UINT64)(g.indexed ? (p.startIndex ? p.startIndex[x.draw] : 0) + x.first : 0u) << 32; *h = f | (UINT64)1 << 24; ++n; }
+        if (!g.indexed) { *w++ = kRecVsB2; *w++ = vs.cbAddr[2]; }   // the mesh's own constants again, should the next packet name none
+    }
     cap.w = w; ++cap.packets; rec->draws += n; statDraws += n; statGeoDraws += n;
 }
 
@@ -552,7 +579,7 @@ inline void Context::GeoRecord(GeoChunk& c, GeoRecorder& r)
     }
     ID3D12GraphicsCommandList* list = c.list.Get();
     ID3D12DescriptorHeap* heaps[2] = { dev->visible.heap.Get(), h.samplerHeap }; list->SetDescriptorHeaps(2, heaps);
-    list->SetGraphicsRootSignature(dev->rootGraphics.Get()); if (dev->extras) dev->SetExtras(list, h.extra);
+    list->SetGraphicsRootSignature(dev->rootGraphics.Get()); if (dev->extras) dev->SetExtras(list, h.extra); if (dev->cut) list->SetGraphicsRootConstantBufferView(kRootCut, h.cut ? h.cut : dev->zeros.gpu); if (dev->objects) list->SetGraphicsRoot32BitConstant(kRootObj, 0, 0);
     list->OMSetRenderTargets(h.rtCount, h.rtCount ? h.rtv : nullptr, FALSE, h.hasDsv ? &h.dsv : nullptr);
     list->IASetPrimitiveTopology((D3D12_PRIMITIVE_TOPOLOGY)h.topology);
     if (h.viewportCount) list->RSSetViewports(h.viewportCount, reinterpret_cast<const D3D12_VIEWPORT*>(h.viewports));
@@ -627,6 +654,7 @@ inline void Context::GeoRecord(GeoChunk& c, GeoRecorder& r)
         }
         if (f & (kRecVb1 | kRecVb2)) { const UINT n = (f & kRecVb2) ? 2u : 1u; list->IASetVertexBuffers(0, n, reinterpret_cast<const D3D12_VERTEX_BUFFER_VIEW*>(w)); w += n * 2; }
         if (f & kRecIb) { list->IASetIndexBuffer(reinterpret_cast<const D3D12_INDEX_BUFFER_VIEW*>(w)); w += 2; }
+        if (f & kRecObj) list->SetGraphicsRoot32BitConstant(kRootObj, (UINT)*w++, 0);
         if (h.indexed) for (UINT i = 0; i < draws; ++i) { const UINT64 x = *w++; list->DrawIndexedInstanced((UINT)x, 1, (UINT)(x >> 32), 0, 0); }
         else for (UINT i = 0; i < draws; ++i) { const UINT64 x = *w++; list->DrawInstanced((UINT)x, 1, (UINT)(x >> 32), 0); }
     }

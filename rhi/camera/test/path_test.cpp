@@ -21,6 +21,7 @@ using Microsoft::WRL::ComPtr;
 
 static std::vector<std::string> logged, said;   // log lines; console words
 static void Log(const char* f, ...) { char t[1024]; va_list a; va_start(a, f); vsnprintf(t, sizeof t, f, a); va_end(a); logged.push_back(t); }
+namespace f4opt { static DWORD Env(const char* name, char* v, DWORD n) { return GetEnvironmentVariableA(name, v, n); } }   // (the settings store: the environment is enough here)
 static double clockMs = 1000; static double NowMs() { return clockMs; }
 static bool mainThread = true; static bool OnMainThread() { return mainThread; }
 static bool g_background = false; static HWND g_gameWindow = reinterpret_cast<HWND>(1); static float g_cameraPos[3];
@@ -91,13 +92,15 @@ static void CounterOn(const char* name, DXGI_FORMAT format, bool drawn)
     D3D11_TEXTURE2D_DESC d; bb->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0; dev->CreateTexture2D(&d, nullptr, &st); ctx->CopyResource(st.Get(), bb.Get());
     D3D11_MAPPED_SUBRESOURCE m; int inside = 0, outside = 0; if (st && SUCCEEDED(ctx->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m))) { const int bytes = format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4; const char* first = static_cast<char*>(m.pData);
         for (int y = 0; y < 720; ++y) for (int x = 0; x < 1280; ++x) { const char* p = first + y * m.RowPitch + x * bytes; if (memcmp(p, first, bytes)) { if (x >= 48 && x < 648 && y >= 48 && y < 298) ++inside; else ++outside; } } ctx->Unmap(st.Get(), 0); }
+    if (drawn && format == DXGI_FORMAT_R16G16B16A16_FLOAT && st && SUCCEEDED(ctx->Map(st.Get(), 0, D3D11_MAP_READ, 0, &m))) { unsigned most = 0, alpha = 0; for (int y = 48; y < 298; ++y) for (int x = 48; x < 648; ++x) { const unsigned short* p = reinterpret_cast<const unsigned short*>(static_cast<char*>(m.pData) + y * m.RowPitch) + x * 4; for (int c = 0; c < 3; ++c) if (p[c] > most) most = p[c]; alpha |= p[3] ^ 0x3c00; } ctx->Unmap(st.Get(), 0); Check(most == 0x3c00 && !alpha, "counter, floating point: white is 1, nothing is brighter, all of it opaque"); }
     sprintf_s(what, "counter %s: %d of 150000 pixels of its place written, %d outside it", name, inside, outside); Check((drawn ? inside == 150000 : inside == 0) && outside == 0, what); DestroyWindow(w);
 }
 
 int main(int argc, char**)
 {
     if (argc > 1) {   // the counter: a run of its own, its switch is read once
-        SetEnvironmentVariableA("F4RHI_COUNTER", "A CAPTION"); CounterOn("on, 8 bits", DXGI_FORMAT_R8G8B8A8_UNORM, true); CounterOn("on, 10 bits (another device and format)", DXGI_FORMAT_R10G10B10A2_UNORM, true); CounterOn("on, floating point (HDR output)", DXGI_FORMAT_R16G16B16A16_FLOAT, false); Check(Logged("set F4RHI_HDR=0"), "counter: says why it is not drawn under HDR output");
+        SetEnvironmentVariableA("F4RHI_COUNTER", "A CAPTION"); CounterOn("on, 8 bits", DXGI_FORMAT_R8G8B8A8_UNORM, true); CounterOn("on, 10 bits (another device and format)", DXGI_FORMAT_R10G10B10A2_UNORM, true); CounterOn("on, floating point (HDR output)", DXGI_FORMAT_R16G16B16A16_FLOAT, true);
+        SetEnvironmentVariableA("F4RHI_COUNTER", "0"); g_presentIndex += 100; CounterOn("switched off while the game runs", DXGI_FORMAT_R16G16B16A16_FLOAT, false); SetEnvironmentVariableA("F4RHI_COUNTER", "1"); g_presentIndex += 100; CounterOn("and on again", DXGI_FORMAT_R16G16B16A16_FLOAT, true);
         printf("%d checks, %d failed\n", checks, failed); return failed ? 1 : 0;
     }
     if (!MakeGame()) { printf("FAIL: the test could not be laid out at the game's addresses\n"); return 1; } Clean(); World(0x3c); Player(0, 0, 50, 6);

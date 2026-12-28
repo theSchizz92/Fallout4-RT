@@ -78,6 +78,7 @@ inline const PlayValue* PlayOptions(int* count)
         { "F4RHI_REFLEX", "1" }, { "F4RHI_WAVES", "1" }, { "F4RHI_FOG_BRIGHT", "0.6" }, { "F4RHI_FOG_FAR", "0.04" }, { "F4RHI_AIR", "0.25" }, { "F4RHI_AIR_WARM", "0.5" },
         { "F4RHI_SMOOTH", "1" }, { "F4RHI_RELEASEMS", "1" }, { "F4RHI_PLACED", "2" }, { "F4RHI_LOADHOLD", "5" },
         { "F4RHI_LOADSCALE", "1" }, { "F4RHI_PIPBOYSCALE", "1" }, { "F4RHI_POSTSCALE", "1" }, { "F4RHI_FLARESCALE", "1" },
+        { "F4RHI_COUNTER", "1" },   // (Fallout Classic)
     };
     *count = (int)(sizeof k / sizeof k[0]); return k;
 }
@@ -116,13 +117,13 @@ inline const MenuPlace* MenuOrder(int* count)
 {
     static const MenuPlace k[] = {
         { "F4RHI_DLSS", "" }, { "F4RHI_UPSCALER", "F4RHI_DLSS" }, { "F4RHI_DLSS_RR", "F4RHI_DLSS" }, { "F4RHI_DLSS_RR_HUE", "F4RHI_DLSS_RR" },
-        { "F4RHI_FG", "" }, { "F4RHI_FPSCAP", "" }, { "F4RHI_REFLEX", "" },
+        { "F4RHI_FG", "" }, { "F4RHI_FPSCAP", "" }, { "F4RHI_REFLEX", "" }, { "F4RHI_COUNTER", "" },
         { "F4RHI_SHADOWS", "" }, { "F4RHI_SOFTSHADOWS", "F4RHI_SHADOWS" }, { "F4RHI_CASTER_RANGE", "F4RHI_SHADOWS" },
         { "F4RHI_GI", "" }, { "F4RHI_GI_SUNSCALE", "F4RHI_GI" }, { "F4RHI_GI_INDOORS", "F4RHI_GI" }, { "F4RHI_GI_COLOUR", "F4RHI_GI" },
         { "F4RHI_LIGHTSHADOWS", "" }, { "F4RHI_LIGHTFILL_SCALE", "F4RHI_LIGHTSHADOWS" }, { "F4RHI_PIPBOYLIGHT_MODE", "F4RHI_LIGHTSHADOWS" }, { "F4RHI_LIGHTSHADOWS_SHADE", "F4RHI_LIGHTSHADOWS" },
         { "F4RHI_AO", "" },
         { "F4RHI_GODRAYS", "" }, { "F4RHI_GODRAYS_SCALE", "F4RHI_GODRAYS" }, { "F4RHI_FOG_STYLE", "F4RHI_GODRAYS" }, { "F4RHI_AIR", "F4RHI_GODRAYS" }, { "F4RHI_AIR_WARM", "F4RHI_AIR" },
-        { "F4RHI_FOV_FIRST", "" }, { "F4RHI_FOV_THIRD", "" }, { "F4RHI_FOV_HANDS", "" },
+        { "F4RHI_FOV_FIRST", "" }, { "F4RHI_FOV_THIRD", "" }, { "F4RHI_FOV_HANDS", "" }, { "F4RHI_CLASSIC", "" },
         { "F4RHI_RTREFLECT", "" }, { "F4RHI_FOG_FAR", "" }, { "F4RHI_FOG_BRIGHT", "" }, { "F4RHI_WAVES", "" }, { "F4RHI_GRASS_FAR", "" }, { "F4RHI_CONTACTSHADOWS", "" },
         { "F4RHI_FAR_COLOUR", "" }, { "F4RHI_HDR_COLOUR", "" },
         { "F4RHI_PIPBOYSCALE", "" }, { "F4RHI_POSTSCALE", "" }, { "F4RHI_FLARESCALE", "" }, { "F4RHI_LOADSCALE", "" },   // repairs under a render scale: on in play, seldom touched
@@ -181,6 +182,13 @@ struct Table
         F4OPT("F4RHI_FOG_STYLE", "Fog and sunbeams", "Water and fog", CHOICE, LIVE, 0, 0, 0, "0|1", "Soft beams|Clear air", "0", "Soft beams: sunbeams in a thin ground fog, as the rows Ground fog, Fog amount and Sunbeam colour set them. Clear air: the look of version 1.0, no ground fog; those three rows then rest."),
         F4OPT("F4RHI_AIR", "Ground fog", "Water and fog", SLIDER, LIVE, 0, 3, 0.25, "", "", "0", "Fog that lies near the ground, drifts, and is lit by the sun only where the sun reaches it. 0 is off; 1 is about the street haze of the original game. Below 1 the sunbeams in it stay as strong. Needs God rays."),
         F4OPT("F4RHI_AIR_WARM", "Sunbeam colour", "Water and fog", CHOICE, LIVE, 0, 0, 0, "0|0.5|1", "White|Half amber|Amber", "0", "Colour of the sunbeams in the ground fog when you look toward the sun. Amber is close to the original game's; just as bright. Needs Ground fog."),
+        F4OPT("F4RHI_CLASSIC", "Classic view", "Camera", TOGGLE, LIVE, 0, 1, 1, "", "", "0", "The game seen from above, as in the first two Fallouts: hold the middle mouse button to turn the view, the wheel goes nearer and further. What hides the player is cut away. Needs the shader package made for it."),
+        F4OPT("F4RHI_CLASSIC_SELF", "Yellow outline on your character", "Gameplay", TOGGLE, LIVE, 0, 1, 1, "", "", "1", "Classic view: a yellow line round your character, also through whatever stands in front."),
+        F4OPT("F4RHI_CLASSIC_WASD", "Walking keys move the camera", "Gameplay", TOGGLE, LIVE, 0, 1, 1, "", "", "0", "Classic view: W, A, S and D move the view over the ground instead of your character, who walks by clicks. The view stays where you put it; Home brings it back to him."),
+        F4OPT("F4RHI_CLASSIC_CLEANSTEP", "Clean steps", "Gameplay", TOGGLE, LIVE, 0, 1, 1, "", "", "1", "Classic view: your character turns at once, runs at full speed from the first step, keeps to the line and stops exactly on the hexagon, as in the old games. Off: he speeds up, runs in curves and glides to a stop, as Fallout 4 does it."),
+        F4OPT("F4RHI_CLASSIC_SECTIONS", "Buildings in the way", "Gameplay", CHOICE, LIVE, 0, 0, 0, "6|4|3", "Whole objects|Whole pieces|Soft oval", "6", "Classic view, outdoors: what fades when something hides your character. Whole objects: every thing in the way, whole, with what hangs on it. Whole pieces: every part of a building in the way, cut at a height. Soft oval: only an oval round your character."),
+        F4OPT("F4RHI_CLASSIC_PIPLIGHT", "Pip-Boy light indoors", "Gameplay", CHOICE, LIVE, 0, 0, 0, "2|1|0", "Beam|All round|Off", "2", "Classic view: your Pip-Boy lights up by itself in every interior and inside buildings outdoors, and goes out when you leave. A beam to where you look, or all round. Enemies do not see you better by it. Switching the game's own Pip-Boy light on and off again turns it off until you next come in."),
+        F4OPT("F4RHI_CLASSIC_BOUNCES", "Light bounces in buildings", "Gameplay", CHOICE, LIVE, 0, 0, 0, "0|1|2", "One|Many|Many, brighter", "0", "Classic view, outdoors: light that falls into a building through windows, doors and holes, and that of its lamps, goes on from wall to wall. Needs indirect light."),
         F4OPT("F4RHI_FOV_FIRST", "First-person FOV (70 to 130)", "Camera", SLIDER, LIVE, 70, 130, 1, "", "", "", "Field of view of the world in first person, in degrees. Not set: the game's own (fDefault1stPersonFOV)."),
         F4OPT("F4RHI_FOV_HANDS", "Hands and weapon FOV (70 to 130)", "Camera", SLIDER, LIVE, 70, 130, 1, "", "", "", "Field of view the hands and the weapon are drawn with. Larger makes them smaller. Not set: what the save holds."),
         F4OPT("F4RHI_FOV_THIRD", "Third-person FOV (70 to 130)", "Camera", SLIDER, LIVE, 70, 130, 1, "", "", "", "The view in third person, in degrees. Not set: the game's own (fDefaultWorldFOV)."),
@@ -188,11 +196,13 @@ struct Table
         F4OPT("F4RHI_PIPBOYSCALE", "Pip-Boy keeps the render scale", "Screens", CHOICE, LIVE, 0, 0, 0, "0|1|2", "Off|Pip-Boy|All such screens", "0", "The world behind the Pip-Boy stays at the DLSS render size."),
         F4OPT("F4RHI_POSTSCALE", "Effects after DLSS at full size", "Screens", TOGGLE, LIVE, 0, 1, 1, "", "", "0", "Full-screen effects drawn after DLSS (VATS and others) fill the output."),
         F4OPT("F4RHI_FLARESCALE", "Sun glare follows the render scale", "Screens", TOGGLE, LIVE, 0, 1, 1, "", "", "0", "The sun's glare is tested against the depth at the render scale, so it stays hidden behind buildings."),
+        F4OPT("F4RHI_COUNTER", "Frame counter", "Display", TOGGLE, LIVE, 0, 1, 1, "", "", "0", "Frames a second, the time of a frame and its curve over the last frames, in the top left corner of the picture."),
     }, count(0), lock(SRWLOCK_INIT), fileRead(false)
     {
         while (count < MAX && o[count].name) ++count;
         // Not offered in menus (decided 2026-12-25); still in the store, the file and the environment, for tests:
         if (Option* p = Find("F4RHI_PLAYERSHADOW")) p->offer = "";   // the body shadow in first person: withdrawn after play
+        if (Option* p = Find("F4RHI_CLASSIC_BOUNCES")) p->offer = "";   // further bounces in opened buildings: hardly to be seen; for tests
         if (Option* p = Find("F4RHI_FG")) p->offer = "0|2";          // more pictures than 2x would hold the renderer to a third or a quarter of the display's rate
         if (Option* p = Find("F4RHI_GI")) p->offer = "0|1";          // ReSTIR is not a choice in menus: off / on
         if (Option* p = Find("F4RHI_GGX")) p->offer = "0|1";         // 2 is the comparison mode (lighting\ggx_hook.cpp), a developer's tool

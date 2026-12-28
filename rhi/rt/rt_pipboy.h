@@ -82,10 +82,11 @@ inline float PipboyConstant(UINT index, float size) { float s = size >= 0 ? size
 //                beside the eye (white at arm's length: the first build's fault, kept for comparison)
 //   stride       2: where the light is a pixel's main lamp the pixel's shadow ray is sent every other frame (a chequerboard
 //                that swaps each frame; last frame's share is handed on between); 1: every frame
-inline float PipboyOptions(int firstPerson, int stride, UINT gameRecord)
+//   bodyStops    the player's own body throws a shadow in it (a light held out from him)
+inline float PipboyOptions(int firstPerson, int stride, UINT gameRecord, bool bodyStops = false)
 {
     const UINT fp = firstPerson == 2 ? 0u : firstPerson == 1 ? 2u : 1u;
-    return (float)(fp | (stride >= 2 ? 4u : 0u) | (gameRecord << 4));
+    return (float)(fp | (stride >= 2 ? 4u : 0u) | (bodyStops ? 8u : 0u) | (gameRecord << 4));
 }
 // The test switch F4RHI_PIPBOYLIGHT_TEST=sphere: a spot (a power armour's headlamp) taken as the Pip-Boy's own light is -
 // a sphere of radius 800 - so that both modes can be tried with a character in power armour.

@@ -11,6 +11,7 @@
 // One translation unit (n11.cpp) includes them in that order.
 #pragma once
 #define NOMINMAX
+#include <intrin.h>
 #include <windows.h>
 #include <d3d11_4.h>
 #include <d3d12.h>
