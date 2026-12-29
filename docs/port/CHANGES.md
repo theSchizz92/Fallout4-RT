@@ -368,6 +368,18 @@ methods and 8 swap-chain methods (**A2**). Behaviour that shaped the layer:
     first version copied such buffers at every draw, which read write-combined upload memory back and cost 0.45 ms a
     frame; now a buffer seen to be too short gets memory of the declared length at its next map.
   - **Fullscreen** is a borderless window; the swap chain stays windowed.
+- **One level of a texture read while another is written (2026-12-28):** the layer took "a shader reads what the same
+  dispatch writes" by the whole texture; Direct3D 11 takes it by level and slice. The game's own ambient occlusion
+  (`bSAOEnable:Display`, on in every quality preset) builds its depth pyramid by reading one level and writing the next
+  two, so its coarse levels came out as 0, "right at the camera". Everything within about two metres was darkened: the
+  Pip-Boy's glass went black in a soft oval, menu glow included, with a clean rim. Now taken by level and slice, for
+  dispatches and for the pixel shader's unordered-access views. Not seen before because every test machine had this
+  setting at 0 (HBAO+ in its place, which was not affected). Test `S06e` in `rhi/native_test.cpp` fails with the old
+  check and passes with the new one; the suite passes, 113 of 113, in both modes. In the game (version 1.3, one launch, the check
+  switched back and forth, setting at 1 from the start): the glass is nearly black and hands and gun are too dark with
+  the old check, both are right with the new one, at the same frame time (7.6 ms at Red Rocket, 3840 x 2160). The
+  reporter of [issue 5](https://github.com/theSchizz92/Fallout4-RT/issues/5) saw it go with the setting at 0. The game
+  reads the setting once for this effect, when it starts.
 - **Lifecycle (A7):** minimising lost the device (the game asked for buffers of the minimised window's size); the
   layer now keeps the size in use. Window size changes, borderless fullscreen and minimise/restore ran in the game
   without device loss. Not tested: alt-tab, device removal in the game. The Direct3D debug layer was not available on

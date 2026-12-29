@@ -658,6 +658,31 @@ static void S06d_HazardUnbindsPersistently(D dev, C ctx)
     CapTex(dev, ctx, "drawn to another target after the view was unbound by the hazard", b.tex.Get(), 1);
 }
 
+// One level of a texture read while the next two are written, all in one dispatch: how the game builds the depth pyramid of its ambient
+// obscurance (SAOMipsZCS). Direct3D 11 tells the levels apart. The second half keeps the input and changes only the outputs.
+static const char* kMipChainSrc = R"(
+Texture2D<float> tIn : register(t0); RWTexture2D<float> o1 : register(u0); RWTexture2D<float> o2 : register(u1);
+[numthreads(4, 4, 1)] void CSTop(uint3 id : SV_DispatchThreadID) { o1[id.xy] = 1 + id.x + id.y * 64.0; }
+[numthreads(4, 4, 1)] void CSDown(uint3 id : SV_DispatchThreadID) { float v = tIn.Load(int3(id.xy * 2, 0)); o1[id.xy] = v; if (!(id.x & 1) && !(id.y & 1)) o2[id.xy / 2] = v + 0.5; }
+)";
+static void S06e_ComputeReadsOneMipWritesTheNext(D dev, C ctx)
+{
+    auto tex = Tex2D(dev, 64, 64, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE, 5), other = Tex2D(dev, 64, 64, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE, 5);
+    auto level = [&](ID3D11Texture2D* t, UINT mip) { D3D11_UNORDERED_ACCESS_VIEW_DESC d = {}; d.Format = DXGI_FORMAT_R32_FLOAT; d.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D; d.Texture2D.MipSlice = mip; return UAV(dev, t, &d); };
+    auto read = [&](ID3D11Texture2D* t, UINT mip) { D3D11_SHADER_RESOURCE_VIEW_DESC d = {}; d.Format = DXGI_FORMAT_R32_FLOAT; d.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; d.Texture2D.MostDetailedMip = mip; d.Texture2D.MipLevels = 1; return SRV(dev, t, &d); };
+    ID3D11UnorderedAccessView* none[2] = {}; ID3D11ShaderResourceView* noSrv = nullptr;
+    auto top = level(tex.Get(), 0); ctx->CSSetShader(CS(dev, kMipChainSrc, "CSTop").Get(), nullptr, 0); ctx->CSSetUnorderedAccessViews(0, 1, top.GetAddressOf(), nullptr); ctx->Dispatch(16, 16, 1);
+    ctx->CSSetShader(CS(dev, kMipChainSrc, "CSDown").Get(), nullptr, 0);
+    for (UINT m = 0; m < 4; m += 2) {   // reads level 0 and writes 1 and 2, then reads 2 and writes 3 and 4
+        auto a = level(tex.Get(), m + 1), b = level(tex.Get(), m + 2); auto in = read(tex.Get(), m); ID3D11UnorderedAccessView* out[2] = { a.Get(), b.Get() };
+        ctx->CSSetUnorderedAccessViews(0, 2, out, nullptr); ctx->CSSetShaderResources(0, 1, in.GetAddressOf()); ctx->Dispatch((32 >> m) / 4, (32 >> m) / 4, 1);
+        if (!m) { auto c = level(other.Get(), 1), d = level(other.Get(), 2); ID3D11UnorderedAccessView* o[2] = { c.Get(), d.Get() }; ctx->CSSetUnorderedAccessViews(0, 2, o, nullptr); ctx->Dispatch(8, 8, 1); }   // the same input, other outputs
+        ctx->CSSetShaderResources(0, 1, &noSrv); ctx->CSSetUnorderedAccessViews(0, 2, none, nullptr);
+    }
+    for (UINT m = 0; m < 5; ++m) CapTex(dev, ctx, "level " + std::to_string(m), tex.Get(), 0, m);
+    CapTex(dev, ctx, "the same input into another texture, level 1", other.Get(), 0, 1); CapTex(dev, ctx, "the same input into another texture, level 2", other.Get(), 0, 2);
+}
+
 // =====================================================================================================================
 // 7. textures
 // =====================================================================================================================
@@ -3034,7 +3059,7 @@ static const Scenario kScenarios[] = {
     SC(S03_SharedBufferVbIbCopyRegion),
     SC(S04a_CbDiscardBetweenDrawsNoRebind), SC(S04b_CbSlots0_1_2_12VsPs), SC(S04c_Cb65520Bytes), SC(S04d_CbDefaultUpdateSubresource), SC(S04e_CbUnboundReadsZero),
     SC(S05a_Mrt4FormatsDepth), SC(S05b_BlendStates), SC(S05c_DepthStates), SC(S05d_StencilStates), SC(S05e_RasterCullFrontCcw), SC(S05f_DepthBiasAndClip), SC(S05g_ScissorRects),
-    SC(S06a_ReadOnlyDsvWithDepthSrv), SC(S06b_ReadOnlyDsvAfterWritableSameStates), SC(S06c_SrvThenBoundAsRenderTargetReadsZero), SC(S06d_HazardUnbindsPersistently),
+    SC(S06a_ReadOnlyDsvWithDepthSrv), SC(S06b_ReadOnlyDsvAfterWritableSameStates), SC(S06c_SrvThenBoundAsRenderTargetReadsZero), SC(S06d_HazardUnbindsPersistently), SC(S06e_ComputeReadsOneMipWritesTheNext),
     SC(S07a_InitDataFullMipChain), SC(S07b_BlockCompressedMipChains), SC(S07c_CubeMap), SC(S07d_ArrayUpdateSubresource), SC(S07e_Texture3DInitData), SC(S07f_DynamicTextureMapDiscard),
     SC(S07g_StagingMapWriteCopyRegion), SC(S07h_StagingReusedBetweenCopies), SC(S07i_CopySubresourceRegionBox), SC(S07j_ResolveMsaa4x), SC(S07k_GenerateMips), SC(S07m_SrgbViews),
     SC(S08a_FilterAndAddressModes), SC(S08b_LodClampAndBias), SC(S08c_ComparisonSampler), SC(S08d_DefaultSamplerAndHighSlots), SC(S08e_ManySamplerCombinations),

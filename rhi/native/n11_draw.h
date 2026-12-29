@@ -19,7 +19,15 @@ inline bool Context::HazardWithOutputs(const ShaderResourceView* v) const
 {
     for (UINT i = 0; i < rtCount; ++i) if (rtv[i] && rtv[i]->core == v->core && Overlap(rtv[i]->range, v->range)) return true;
     if (dsv && dsv->core == v->core) { bool stencilPlane = v->stencil; if (stencilPlane ? !dsv->readOnlyStencil : !dsv->readOnlyDepth) return true; }
-    if (omUavCount) for (const UnorderedAccessView* u : omUav) if (u && u->core == v->core) return true;
+    if (omUavCount) for (const UnorderedAccessView* u : omUav) if (u && u->core == v->core && Overlap(u->range, v->range)) return true;
+    return false;
+}
+// The same for a dispatch, whose outputs are the compute stage's unordered-access views. By subresource, as Direct3D 11 does it: the game's
+// ambient obscurance (SAOMipsZCS) reads one level of its depth pyramid while it writes the next two, all of one texture. Taken by the whole
+// texture, that level read as nothing, the coarse levels became 0 ("at the eye"), and everything near the camera went black: the Pip-Boy's glass.
+inline bool Context::WrittenByDispatch(const ShaderResourceView* v) const
+{
+    for (const UnorderedAccessView* u : csUav) if (u && u->core == v->core && Overlap(u->range, v->range)) return true;
     return false;
 }
 inline unsigned char* Context::Rename(Buffer* b)
@@ -335,7 +343,7 @@ __declspec(noinline) inline void Context::BindTables(Stage s, UINT rootBase)
         for (UINT i = 0; i < in.srvCount; ++i) {
             ShaderResourceView* v = (in.srvMask >> i & 1) ? st.srv[i] : nullptr; bool use = v != nullptr;
             if (use && !compute && HazardWithOutputs(v)) use = false;
-            if (use && compute) for (UnorderedAccessView* u : csUav) if (u && u->core == v->core) { use = false; break; }
+            if (use && compute && WrittenByDispatch(v)) use = false;
             src[i] = use ? v->handle : dev->nullSrv[in.srvDim[i] < 12 ? in.srvDim[i] : D3D12_SRV_DIMENSION_TEXTURE2D];
         }
         dev->d12->CopyDescriptors(1, &cpu, &in.srvCount, in.srvCount, src, nullptr, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -568,12 +576,13 @@ inline void Context::PrepareCompute()
     StageState& st = stage[kCS]; if (!st.shader || FAILED(Open())) return;
     ID3D12GraphicsCommandList* list = rec->list.Get();
     if (!computeRootSet) { list->SetComputeRootSignature(dev->rootCompute.Get()); computeRootSet = true; st.dirtyCb = st.dirtySrv = st.dirtySampler = true; dirtyUav = true; }
+    if (dirtyUav) st.dirtySrv = true;   // other outputs: which views collide with them has changed
     const ShaderInfo& in = st.shader->info;
     bool writes = false;
     for (UINT i = 0; i < in.uavCount && i < kUavSlots; ++i) if (UnorderedAccessView* u = csUav[i]) { Require(&u->core->r, u->range, u->core, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); if (u->counter.res) RequireAll(&u->counter, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); writes = true; }
     if (writes) { D3D12_RESOURCE_BARRIER b = {}; b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV; list->ResourceBarrier(1, &b); }   // Direct3D 11 runs dispatches in order: this one sees what the last one wrote
     UINT64 m = in.srvMask;
-    for (UINT i = 0; m; ++i, m >>= 1) if ((m & 1) && st.srv[i]) { bool written = false; for (UnorderedAccessView* u : csUav) if (u && u->core == st.srv[i]->core) written = true; if (!written) Require(&st.srv[i]->core->r, st.srv[i]->range, st.srv[i]->core, ReadStateOf(st.srv[i]->core)); }
+    for (UINT i = 0; m; ++i, m >>= 1) if ((m & 1) && st.srv[i] && !WrittenByDispatch(st.srv[i])) Require(&st.srv[i]->core->r, st.srv[i]->range, st.srv[i]->core, ReadStateOf(st.srv[i]->core));
     for (UINT i = 0; i < in.cbCount; ++i) if (st.cb[i] && st.cb[i]->kind == Buffer::kGpu) RequireAll(&st.cb[i]->core.r, kBufferRead);
     ComputeShader* cs = static_cast<ComputeShader*>(static_cast<ID3D11ComputeShader*>(st.shaderObject));
     ID3D12PipelineState* p;

@@ -117,6 +117,14 @@ HDR output and the remaining switches have no row: each is a line in `f4rhi.ini`
 of the same name (`F4RHI_HDR=0`). [`release_defaults.md`](../port/release_defaults.md) lists the defaults, section 4 of
 `CHANGES.md` every switch.
 
+## Fixed since the first upload
+
+- **A black patch over the Pip-Boy's screen** ([issue 5](https://github.com/theSchizz92/Fallout4-RT/issues/5)). Hands, guns and
+  everything else within about two metres came out too dark as well. It showed with the game's own ambient occlusion on
+  (`bSAOEnable=1` in `Fallout4Prefs.ini`, which every quality preset of the game sets) and NVIDIA's HBAO+ off. The fault was in our
+  Direct3D 12 layer. Seen in the game in version 1.3, with the old and the new code: gone, at the same frame time. Here the same lines
+  have been compiled and pass the layer's tests. To get it, build `f4rhi.dll` again; the executable stays as it is. With an older `f4rhi.dll`, `bSAOEnable=0` avoids it from the next start of the game.
+
 ## Known issues
 
 - **FSR and XeSS were tried on an NVIDIA card only.** No AMD or Intel card has run this project, as far as we know. FSR 3.1 can

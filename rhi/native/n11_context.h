@@ -297,7 +297,7 @@ struct Context final : ID3D11DeviceContext {
     void BindStage(Stage s, UINT rootBase);
     void BindCbTable(Stage s, UINT rootBase);
     void BindTables(Stage s, UINT rootBase);
-    bool HazardWithOutputs(const ShaderResourceView* v) const;
+    bool HazardWithOutputs(const ShaderResourceView* v) const; bool WrittenByDispatch(const ShaderResourceView* v) const;
     bool person = false;   // the mesh of the draw being prepared has no bones and hangs on somebody (N11_SetPersons)
     UINT personState = 0; UINT PersonOf(const F4GeoDraw* p, bool* is);   // of somebody: known, and how much of them is gone (cut.hlsli, F4OBJ_STATE); 0: the map of heights answers
     void Person(const F4GeoDraw* p);
