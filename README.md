@@ -1,3 +1,5 @@
+> **Version 1.0 is outdated and gets no more fixes.** The current version is [1.3](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.3).
+
 # Fallout 4 (PC 1.10.163) on Direct3D 12 with ray tracing
 
 [![Fallout 4: original vs ray traced, side by side](https://img.youtube.com/vi/HeRGV1puz4U/maxresdefault.jpg)](https://youtu.be/HeRGV1puz4U)
