@@ -41,8 +41,9 @@ out in Direct3D 12 by a module of our own (`f4rhi.dll`, source in `rhi\`), and o
 
 | Branch | What it is |
 |---|---|
-| [`f4rhi-1.3`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.3) | **the current version of the renderer.** Metal drawn as metal, reflections on it, a window for the settings. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-1.3/docs/release/RELEASE_NOTES_1.3.md) |
-| [`f4rhi-1.2`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.2) | **version 1.2, which this branch is built on.** [Release notes](docs/release/RELEASE_NOTES_1.2.md) |
+| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **the current version of the renderer.** Animation repairs, AMD FSR Ray Regeneration, fixes for AMD cards. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-1.4/docs/release/RELEASE_NOTES_1.4.md) |
+| [`f4rhi-1.3`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.3) | **outdated, no more fixes.** Metal drawn as metal, reflections on it, a window for the settings. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-1.3/docs/release/RELEASE_NOTES_1.3.md) |
+| [`f4rhi-1.2`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.2) | **version 1.2, which this branch is built on. Outdated by itself; this branch gets fixes of its own.** [Release notes](docs/release/RELEASE_NOTES_1.2.md) |
 | [`fallout-classic`](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic) | **this branch.** Fallout Classic: version 1.2 with a mode that plays Fallout 4 from above, like the first two Fallouts, with fights in turns. An early state with known faults |
 | [`f4rhi-1.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.0) | the first version, kept as it was |
 
