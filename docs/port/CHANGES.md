@@ -924,6 +924,17 @@ under Ray Reconstruction and NRD are **built, switched off**. Checks **R10**, **
 - **Measured here** (RTX 5090): every ray pass of `rt_test` within 1 % at 2560 x 1440 in 3840 x 2160 (two runs each); 51 of 51 test pictures the same
   byte for byte. On the walk through Boston: indirect trace 1.277 and 1.278 ms, frame 7.94 and 7.92 ms (one lap each).
 
+#### The game's extra light on characters (`F4RHI_CHARLIGHT`; 0 in the play configuration, the live menu row "NPC self-lighting")
+
+- **Problem:** people seem to glow in dark rooms. `DrawWorld::DeferredLightsImpl` 0x1428529b0 adds one more light over the whole screen where
+  the stencil marks an actor (`DFLight` technique 0x4000000, "character light", console `cl`): a rim from fixed directions, with no shadow. Its colour is
+  the ambient light's brought to length 1, and its strength never falls below a fixed floor, so the darker the room the more it stands out.
+- **What:** at 0 the game's own switch for it (0x146721bd0, what `cl off` clears) is held off and the game leaves the pass out, with ray
+  tracing on or off. No shader, no hook and no change to the shader package. At 1 the game's light is as it was.
+- **Offline** (the game's own shader drawn through `f4rhi.dll` over a room lit as the game lights it without ray tracing, with the ambient
+  colours of real interiors): it made the light on an actor 5.0 times as much with the lamp out, 2.1 times by a lamp, 1.1 times in the sun.
+- **To know:** the rim is gone in bright places too. The console's `cl on` has no effect while the option is 0.
+
 #### Tried and left out
 
 | What | Result | Why it is out |
@@ -2010,6 +2021,7 @@ are missing from it.
 | `F4RHI_GI_BOUNCES` | N / `all` | 1 | — | — | Further bounces (2 or more switch the cache on) |
 | `F4RHI_GI_INDOORS` | 0 / 1 / 2 | 0 | — | live | Interiors only: further bounces added (2: brighter) |
 | `F4RHI_GI_INDOORS_BRIGHT` | number | 2 | — | — | What value 2 multiplies the cache's light by |
+| `F4RHI_CHARLIGHT` | 0 / 1 | 1 (the game's) | 0 | live | NPC self-lighting: the game's extra light on characters, which no shadow stops |
 | `F4RHI_GI_CACHE` | 0 / 1 / 2 | 0 | — | — | Radiance cache mode |
 | `F4RHI_GI_CACHE_SCALE`, `_AMB`, `_HISTORY`, `_CELL`, `_BUDGET`, `_CELLS`, `_JITTER`, `_VIS` | numbers | 1, ?, 4, 16, 65536, 19 (log2), 0.5, 1 | — | — | Cache tuning |
 | `F4RHI_GI_RESTIR_TEMPORAL`, `_SPATIAL`, `_VISIBILITY`, `_VALIDATE`, `_RATE`, `_NEIGHBOURS`, `_HISTORY`, `_DENOISE_HISTORY` | numbers | 1, 1, 1, 1, 1, 3, 6, 12 | — | — | ReSTIR parts and counts |

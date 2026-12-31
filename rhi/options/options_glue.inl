@@ -16,6 +16,7 @@ static bool OptionApply(int, const char* name, const char* value)
     if (!strcmp(n, "PIPBOYLIGHT_MODE")) { pip.modeAt = 0; return true; }   // (PipboySettings reads it again within half a second, through f4opt::Env)
     if (!strcmp(n, "RTREFLECT_RAYS")) return true;   // (ReflectRays reads it again a few frames later)
     if (!strcmp(n, "GI_INDOORS")) return true;   // (GiIndoors reads it again within half a second)
+    if (!strcmp(n, "CHARLIGHT")) return true;   // (read again within half a second, beside the game's other held switches)
     if (!strcmp(n, "FPSCAP")) { g_fpsCap.store(-1, std::memory_order_relaxed); return true; }   // (FrameCap reads it again, through f4opt::Env)
     if (!strcmp(n, "LOADSCALE")) { g_loadScale.asked = -1; return true; }       // (a bracket already open closes on its own state: stage 2 looks at `saved`)
     if (!strcmp(n, "PIPBOYSCALE")) { g_menuScale.pipAsked = -1; return true; }

@@ -31,6 +31,7 @@ static const Place kPlaces[] = {
     { "F4RHI_GI_COLOUR",          0, "Bounced light", "F4RHI_GI", "Free." },
     { "F4RHI_GI_INDOORS",         0, "Bounced light", "F4RHI_GI", "Many: 0.4 to 0.8 ms a frame indoors." },
     { "F4RHI_AO",                 0, "Bounced light", "", "About 2 ms a frame outdoors (at 2560 x 1440)." },
+    { "F4RHI_CHARLIGHT",          0, "Characters", "", "Not measured." },
     { "F4RHI_METAL",              1, "Material", "F4RHI_GGX", "Free without reflections." },
     { "F4RHI_RTREFLECT",          1, "Rays", "", "Metal: 0.3 to 1.1 ms a frame. Lite: 0.3 to 0.6 ms." },
     { "F4RHI_RTREFLECT_RAYS",     1, "Rays", "F4RHI_RTREFLECT=metal", "Every pixel: 0.3 to 1.1 ms a frame, most where there is much metal. 1 in 2: up to 0.7. 1 in 4: up to 0.6." },

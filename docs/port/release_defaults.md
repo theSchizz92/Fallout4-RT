@@ -112,6 +112,7 @@ All read through `f4opt::Env` (directly or by `EnvIs`).
 | `F4RHI_DLSS_RR_HUE` | 60 | 60 (offered in the menu as "True colours in shade (%)") |
 | `F4RHI_GI_COLOUR` | 50 | 55 ("Bounced light colour (%)") |
 | `F4RHI_GI_SUNSCALE` | 1 | 2.3 ("Bounced light strength", 0 to 4) |
+| `F4RHI_CHARLIGHT` | 1 | 0 (menu: "NPC self-lighting"; 1 is the game's) |
 | `F4RHI_HDR_COLOUR` | 100 | 100 ("HDR colour match (%)") |
 | `F4RHI_FAR_COLOUR` | 1.25 | 1.25 ("Distant colour strength"; 1 is the game's) |
 | `F4RHI_FOV_FIRST`, `_HANDS`, `_THIRD` | unset | unset (the game's own field of view) |
@@ -136,7 +137,7 @@ sliders.
 Also off and in neither list: `F4RHI_DLSS_RR_FIREFLY`, `F4RHI_DLSS_RR_KNEE`, `F4RHI_DLSS_RR_DUMP`,
 `F4RHI_RTREFLECT_STEADY`, `F4RHI_RTREFLECT_SOFTGATE`.
 
-`PlayOptions` has 33 entries and `PlaySwitches` 23 (the store's `seeded` array holds 32).
+`PlayOptions` has 34 entries and `PlaySwitches` 23 (the store's `seeded` array holds 32).
 
 On without being in either list, because the code's own default is on: `F4RHI_SCENEEARLY`, `F4RHI_SCENEDEFER`, `F4RHI_FEEDLATE`, `F4RHI_SCENEHOLD`,
 `F4RHI_SKINFEED`, `F4RHI_GODRAYS_JITTER`, `F4RHI_GODRAYS_KEEP` (16), `F4RHI_GODRAYS_LONE`, `F4RHI_GODRAYS_EDGES`, `F4RHI_DITHER`, `F4RHI_READMS` (1),

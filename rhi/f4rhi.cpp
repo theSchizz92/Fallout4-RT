@@ -4508,6 +4508,19 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
                 if (!BadRead(sao, 1) && *sao) { if (!said) { said = true; Log("ambient obscurance: the game's own (bSAOEnable:Display) was %d; held at 0 (F4RHI_SAO=0)", *sao); } *sao = 0; }
             }
         }
+        // F4RHI_CHARLIGHT (the menu's "NPC self-lighting", live; 1: the game's own; 0 in the play configuration): the game adds
+        // one more light to every actor (DrawWorld::DeferredLightsImpl 0x1428529b0, technique 0x4000000, console "cl"), with no shadow
+        // and hardly weaker in a dark room than in a lit one, so people seem to glow there, with ray tracing on or off. At 0
+        // the game's own switch for it (0x146721bd0, what "cl off" clears) is held off and the game leaves the pass out.
+        // Nothing is written to the user's files.
+        {   static int want = -1, was = -1; static UINT64 readAt = 0;
+            if (want < 0 || g_presentIndex - readAt >= 30) { char e[8]; readAt = g_presentIndex; want = !f4opt::Env("F4RHI_CHARLIGHT", e, sizeof e) || atoi(e) ? 1 : 0; }
+            unsigned char* light = reinterpret_cast<unsigned char*>(GetModuleHandleA(nullptr)) + 0x6721bd0;
+            if (Bridged() && !BadRead(light, 1)) {
+                if (!want && *light) { if (was < 0) Log("character light: the game's extra light on characters is held off (F4RHI_CHARLIGHT=0)"); was = *light; *light = 0; }
+                else if (want && was > 0) { *light = (unsigned char)was; was = -1; Log("character light: the game's own again (F4RHI_CHARLIGHT=1)"); }
+            }
+        }
     }
     g_viewOn = on; scene.on = (on >= 4 || g_sunShadows || g_localShadows || g_ambientOcclusion || (RtNextFlags() & (2 | 8 | 16))) && !(scene.tried && !scene.ok);   // (not once the scene's pipeline has failed for good, e.g. a card without DXR 1.1: nothing would ever take the meshes F4RHI_Geometry queues)   // F4RHI_GI alone needs the scene too (found in the first in-game run: without this the pass never ran)
     { static bool read = false; if (!read) { read = true; char t[32]; if (GetEnvironmentVariableA("F4RHI_MODES", t, sizeof t)) { scene.modeMask = (UINT)strtoul(t, nullptr, 0); Log("shadow-view render modes let in: mask 0x%x", scene.modeMask); } } }
