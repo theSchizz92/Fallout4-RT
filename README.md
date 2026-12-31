@@ -1,10 +1,11 @@
-# Test version 1.4.4-test1: AMD's Ray Regeneration
+# Test version 1.4.4-test2: AMD's Ray Regeneration
 
 **This is a test for players with a Radeon RX 9000.** Everyone else: please take the [normal version](https://github.com/theSchizz92/Fallout4-RT).
 
 It is 1.4.3 with these changes. They only do something while Ray Regeneration is on:
 
 - **No more bright dots.** They came from AMD's filter on the bounced light. Our own filter now makes that light, and AMD's only adds fine detail.
+- **New in test2: metal without dots, whatever "Metal surfaces" says.** In test1 this only worked with that option on. The look of metal does not change.
 - **Steadier light** while you walk, and no flicker at the right edge of the screen.
 - **Cheaper sun rays.** They took three times as long as with Ray Regeneration off.
 
@@ -12,7 +13,7 @@ We have no such card. We tested it with a copy of AMD's filter that makes the sa
 
 ## Install
 
-1. Download `Fallout4-RT-1.4.4-test1.zip` from [this release](https://github.com/theSchizz92/Fallout4-RT/releases/tag/v1.4.4-test1) and unpack it.
+1. Download `Fallout4-RT-1.4.4-test2.zip` from [this release](https://github.com/theSchizz92/Fallout4-RT/releases/tag/v1.4.4-test2) and unpack it.
 2. Close Fallout 4, double-click `Install.cmd` and click "Install". Your settings stay.
 3. To go back, install 1.4.3 again the same way.
 

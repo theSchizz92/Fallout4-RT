@@ -27,7 +27,7 @@ What we could check without one is under "Tested". Work on it goes on in version
 | Sun shadows | AMD | AMD |
 | Bounced light | our own filter gives the light, AMD the fine detail on it | the same |
 | - on grass, twigs and other thin things | our own filter: AMD's leaves them as raw as they came | the same |
-| - on metal | our own filter: AMD's leaves soft blotches, and dark metal shows them | the same |
+| - on metal, with "Metal surfaces" on or off (off: since 1.4.4-test2) | our own filter: AMD's leaves soft blotches and dots, and dark metal shows them | the same |
 | - on outlines and along the picture's border | our own filter (against the sky since 1.4.0, before other surfaces since 1.4.4-test1) | the same |
 | Reflections on metal, a ray for every pixel | our own filter: about a quarter of the cost | the same |
 | Lamps | our own filter | AMD; may pulse |
@@ -60,7 +60,9 @@ filters the passes use blue noise and several frames; the switch is made per pas
 
 The guides, in AMD's terms: view depth in metres; motion vectors without jitter, with the change of depth;
 octahedral normals; linear roughness; diffuse and specular albedo; jitter in pixels; the camera's step; view and
-projection matrices of this frame and the last. Metal is marked as a material of its own.
+projection matrices of this frame and the last. Metal is marked as a material of its own. The game has no metal channel, so `F4RHI_METAL=1` marks the materials as they
+are read. With that option off, a card that can run Ray Regeneration gets a mark that only the filters read (`kQuiet`, `materials/metal.inl`): metal keeps the
+game's look, and its bounced light still comes from our own filter. A player's report on 1.4.4-test1 showed that this was missing: all our tests had the option on.
 
 **The sky** lies at a depth past the last one AMD's library filters, so behind everything, and is handed over with the light of the pixel
 beside it. Up to the sixth test build its depth was 0. That is outside the library's range too, but in front of everything, and outlines

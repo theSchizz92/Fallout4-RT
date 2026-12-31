@@ -11,7 +11,7 @@
 //   F4RHI_RAYREGEN_LEVEL     0: the bounced light's brightness as AMD's library gives it, wandering; default 1: as our own filter has it, which runs
 //                            beside it (rt_denoise.hlsl "level"). Read again while the game runs
 //   F4RHI_RAYREGEN_METAL     0: metal's bounced light from AMD's library as well; default 1: from our own filter, which leaves no blotches on it (with
-//                            F4RHI_METAL=1, which marks metal). Read again while the game runs
+//                            F4RHI_METAL=0 too: metal is marked either way, materials/metal.inl). Read again while the game runs
 //   F4RHI_RAYREGEN_SUNRAYS   nearest: every ray to the sun finds the nearest thing in the way, as up to 1.4.1 (three times the time on an RX 9070 XT);
 //                            default: only those between light and shadow, where it shows. Read again while the game runs
 //   F4RHI_RAYREGEN_VALIDATE  1: AMD's checks of every call, its complaints in f4rhi.log (slower)
@@ -101,7 +101,7 @@ static void RayRegenInputs11(const game::RendererData* rd, const UINT* rtIds, in
 // Direct3D 12, on the passes' list before Begin: the targets made readable, the passes told what to hand over. want: this frame's passes (RtNextRun).
 static void RayRegenBegin(ID3D12GraphicsCommandList4*, int want)
 {
-    const UINT now = RayRegenNow(); rtp::Settings& s = rn.passes.settings; s.outside = now & 7; s.giHold = false; s.level = rrg.level; s.sunNearest = rrg.nearest; s.metalMark = now & rtp::HAND_GI && rrg.metal && EnvIs("F4RHI_METAL", "1") ? rrg.targets.albedo : nullptr; rrg.open[0] = rrg.open[1] = rrg.open[2] = nullptr;
+    const UINT now = RayRegenNow(); rtp::Settings& s = rn.passes.settings; s.outside = now & 7; s.giHold = false; s.level = rrg.level; s.sunNearest = rrg.nearest; s.metalMark = now & rtp::HAND_GI && rrg.metal && metal::Marks() ? rrg.targets.albedo : nullptr; rrg.open[0] = rrg.open[1] = rrg.open[2] = nullptr;
     if ((rrg.giWas ^ now) & 7) { rrg.giWas = now; rn.passes.ResetHistory(); }   // (what the own filter gathered before a gap is of another time, and the other way round)
     if (!now) { rn.passes.outside = nullptr; return; }
     const bool joint = RayRegenJoint(); s.giHold = joint && (want & 16) && (want & 2);

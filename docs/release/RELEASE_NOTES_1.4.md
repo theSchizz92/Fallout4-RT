@@ -357,6 +357,7 @@ variable only.
 
 | Version | | What changed |
 |---|---|---|
+| 1.4.4-test2 | 30 December 2026 | a test version: as 1.4.4-test1, and metal is free of dots with "Metal surfaces" off too |
 | 1.4.4-test1 | 30 December 2026 | a test version on the branch `rayregen-test`: AMD's Ray Regeneration without bright dots and with steadier light |
 | 1.4.3 | 30 December 2026 | works with the script extender (F4SE) and High FPS Physics Fix; the setup says when the shader file is from another version of the game |
 | 1.4.2 | 30 December 2026 | the setup works from every drive |
