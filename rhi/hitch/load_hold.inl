@@ -71,13 +71,24 @@ static void Black()
             else Log("load hold: fMinSecondsForLoadFadeIn reads %.3f, not a value to replace: F4RHI_LOADHOLD_BLACK left alone", was); }
     __except (EXCEPTION_EXECUTE_HANDLER) { Log("load hold: fMinSecondsForLoadFadeIn could not be written"); }
 }
+static bool FastOn() { static const bool v = [] { char e[16]; return GetEnvironmentVariableA("F4RHI_FASTLOAD", e, sizeof e) && e[0] != '0'; }(); return v; }
 // F4RHI_Frame: every present, on the presenting thread.
 static void Frame()
 {
     if (OnMainThread()) { Black(); return; }
     if (!Limit()) return;
     const double now = NowMs(); if (now - s.pollMs.load() > 100) return;   // (the game is not asking: the load is still on, or this is not a load)
-    Pump(12);
+    Pump(FastOn() ? 40 : 12);
+}
+
+static bool IsInteriorNow()
+{
+    if (!GameKnown()) return false;
+    __try {
+        const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr));
+        const char* tes = *reinterpret_cast<const char* const*>(exe + RVA(0x5aa4288));
+        return tes && *reinterpret_cast<void* const*>(tes + 0x58) != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
 }   // namespace loadhold
@@ -100,14 +111,29 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_LoadReady(void)
     }
     s.pollMs = now;
     const double waited = now - s.startMs.load(); const char* why = nullptr;
-    if (s.quiet.load() >= 3) why = "nothing left to do";
-    else if (waited > limit * 1000) why = "the limit (F4RHI_LOADHOLD) was reached";
-    else if (now - s.pumpMs.load() > 500) why = "no present of the loading screen has built anything for half a second";
+    const bool fast = FastOn();
+    const bool isInterior = fast && IsInteriorNow();
+    const bool fastExt = fast && !isInterior && extcache::FastRestoreHold();
+    const double effLimit = (fast && isInterior && limit > 1.0) ? 1.0 : limit;
+    const double idleCap = fast ? 100.0 : 500.0;
+    const long wantQuiet = (fast && (isInterior || fastExt)) ? 1 : 3;
+    if (s.quiet.load() >= wantQuiet || (fast && (isInterior || fastExt) && s.pumps.load() >= 1 && s.waiting.load() == 0 && s.pso.load() == 0)) why = "nothing left to do";
+    else if (waited > effLimit * 1000) why = "the limit (F4RHI_LOADHOLD) was reached";
+    else if (now - s.pumpMs.load() > idleCap) why = "no present of the loading screen has built anything";
     if (!why) return 0;
     ++s.holds; s.heldMs += waited;
     Log("load hold: the loading screen stayed %.2f s longer (%s): %ld presents built the scene, %lld structures built behind it, %zu geometries known to the caster feed (%zu before), still waiting %lld meshes and %lld pipelines; %ld holds so far, %.1f s in all",
         waited / 1000, why, s.pumps.load(), BuiltSoFar() - s.built0.load(), cf.live.size(), s.alive0, s.waiting.load(), s.pso.load(), s.holds, s.heldMs / 1000);
     if (g_frameList) { fprintf(g_frameList, "# hold %.0f ms (inside the load: the next frame time has the load and this in it, not a world frame)\n", waited); fflush(g_frameList); }   // hitch-s1b
     s.startMs = 0; s.pollMs = 0;
+    extcache::ClearRestoreHold();
     return 1;
+}
+
+extern "C" __declspec(dllexport) int __cdecl F4RHI_LoadHolding(void)
+{
+    using namespace loadhold;
+    if (!FastOn() || !Limit()) return 0;
+    const double p = s.pollMs.load(std::memory_order_relaxed);
+    return (p > 0.0 && NowMs() - p < 100.0) ? 1 : 0;
 }
