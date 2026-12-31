@@ -589,12 +589,15 @@ bool Passes::Lights(ID3D12GraphicsCommandList4* list, const Frame& frameIn, cons
     const bool holdPrev = hold && !lsReset_ && lsHeldAt_ + 1 == prepFrame_;
     reset_ = lsReset_ || !carry;
     const UINT c = geoCur_, p = c ^ 1; const Constants& k = frame_.c;
+    // Reservoirs and averages are written only while a cell holds more lights than are looked at: after a break the textures are of an older time.
+    const bool resPrev = reuse && !lsReset_ && lsResAt_ + 1 == prepFrame_, accPrev = accumulate && !lsReset_ && lsAccAt_ + 1 == prepFrame_;
+    if (reuse) lsResAt_ = prepFrame_; if (accumulate) lsAccAt_ = prepFrame_;
     Tex* const rawT = hold ? &lsShare_[c] : &lsRaw_; if (hold) lsHeldAt_ = prepFrame_;
-    { Tex* srv[kSrvs - 4] = { &geo_[c], &geo_[p], nullptr, nullptr, reuse ? &lsRes_[p] : nullptr, centre || holdPrev ? &lsShare_[p] : nullptr }; Tex* uav[kUavs] = { rawT, signal ? &lsSig_ : reuse ? &lsRes_[c] : nullptr, &lsUd_, &lsUs_ };
+    { Tex* srv[kSrvs - 4] = { &geo_[c], &geo_[p], nullptr, nullptr, resPrev ? &lsRes_[p] : nullptr, centre || holdPrev ? &lsShare_[p] : nullptr }; Tex* uav[kUavs] = { rawT, signal ? &lsSig_ : reuse ? &lsRes_[c] : nullptr, &lsUd_, &lsUs_ };
       extAFormat_ = in.albedoFormat; Dispatch(list, P_LS_TRACE, "lights trace", rw, rh, srv, uav, half ? 1u : 0u, holdPrev ? 1u : 0u, 0, in.material, 0, in.albedo); extAFormat_ = DXGI_FORMAT_UNKNOWN; }
     Tex* ud = &lsUd_; Tex* us = &lsUs_;
     if (accumulate) {
-        Tex* srv[kSrvs - 4] = { &geo_[c], &geo_[p], &lsUd_, &lsUs_, &lsAccD_[p], &lsAccS_[p] }; Tex* uav[kUavs] = { &lsAccD_[c], &lsAccS_[c], nullptr, nullptr };
+        Tex* srv[kSrvs - 4] = { &geo_[c], &geo_[p], &lsUd_, &lsUs_, accPrev ? &lsAccD_[p] : nullptr, accPrev ? &lsAccS_[p] : nullptr }; Tex* uav[kUavs] = { &lsAccD_[c], &lsAccS_[c], nullptr, nullptr };
         Dispatch(list, P_LS_ACCUMULATE, "lights accumulate", rw, rh, srv, uav, 0, (std::max)(settings.lightsHistory, 1u), 0);
         ud = &lsAccD_[c]; us = &lsAccS_[c];
     }

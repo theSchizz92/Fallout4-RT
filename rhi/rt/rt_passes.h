@@ -265,7 +265,7 @@ private:
     Tex blue_, geo_[2], geoHalf_[2], shRaw_, shHist_[2], shMom_[2], shFilt_[2], giRaw_, giHist_[2], giMom_[2], giFilt_[2], giFull_, giPrev_, giRawFull_, giOutside_, giLevel_[2], giChange_[2], giGive_;   // giRawFull_: made on first use (Settings::giFull)
     Tex lsRaw_, lsHalf_, lsSig_, lsRes_[2], lsUd_, lsUs_, lsAccD_[2], lsAccS_[2], lsHistD_[2], lsMomD_[2], lsFiltD_[2], lsHistS_[2], lsMomS_[2], lsFiltS_[2], lsOutD_, lsOutS_, lsShare_[2];
     Tex lsCen_; Microsoft::WRL::ComPtr<ID3D12Resource> lsCenRead_; UINT lsCenPitch_ = 0; bool lsCenAsked_ = false;
-    bool lsReset_ = true, lsHookRaw_ = false; UINT lsHeldAt_ = ~0u - 1 /* the frame lsShare_ last took the raw estimates (Lights: hold) */, lsLast_ = ~0u, geoCur_ = 0, prepFrame_ = 0, lsW_ = 0, lsH_ = 0; UINT64 lsBytes_ = 0;
+    bool lsReset_ = true, lsHookRaw_ = false; UINT lsHeldAt_ = ~0u - 1 /* the frame lsShare_ last took the raw estimates (Lights: hold) */, lsLast_ = ~0u, lsResAt_ = ~0u - 1, lsAccAt_ = ~0u - 1 /* the frames lsRes_ and lsAcc_ were last written */, geoCur_ = 0, prepFrame_ = 0, lsW_ = 0, lsH_ = 0; UINT64 lsBytes_ = 0;
     ID3D12Resource* lsDiffuse_ = nullptr; ID3D12Resource* lsSpecular_ = nullptr; ID3D12Resource* lsShares_ = nullptr;
     unsigned char* cbAt_ = nullptr;
     UINT w_ = 0, h_ = 0, hw_ = 0, hh_ = 0, rw_ = 0, rh_ = 0, rhw_ = 0, rhh_ = 0, inc_ = 0, maxTex_ = 0, pass_ = 0, cbSlot_ = 0, cur_ = 0;
