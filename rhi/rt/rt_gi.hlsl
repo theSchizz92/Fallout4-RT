@@ -77,20 +77,20 @@ float3 Shade(uint2 px, uint k, float3 at, float3 d, RtHit h)
     return h.emissive + Thrown(h.albedo) * (light + bounce);
 }
 
-[numthreads(8, 8, 1)]
-void trace(uint3 id : SV_DispatchThreadID)
+// What the rays of half-resolution pixel hp bring (a: the mean hit distance); 0 where there is no surface.
+float4 Traced(uint2 hp)
 {
-    uint2 hp = id.xy, px = hp * p_a;
-    if (px.x >= (uint)g_size.x || px.y >= (uint)g_size.y) return;
+    uint2 px = hp * p_a;
+    if (px.x >= (uint)g_size.x || px.y >= (uint)g_size.y) return 0;
     float3 pos;
-    if (!SurfaceAt(px, pos)) { u_0[hp] = 0; return; }
+    if (!SurfaceAt(px, pos)) return 0;
     const bool hand = (p_d & RT_HAND) != 0; if (hand) g_white = true;
     float3 n = ShadingNormal(px);
-    if ((g_flags & RT_FLAG_CACHE) && c_debug) { float3 e; u_0[hp] = CacheLight(pos, n, 0x80038000u, e) ? float4(e, 1) : float4(0.25, 0, 0.25, 0); return; }   // (debug: the cache at the visible surface; magenta where it has no answer)
+    if ((g_flags & RT_FLAG_CACHE) && c_debug) { float3 e; return CacheLight(pos, n, 0x80038000u, e) ? float4(e, 1) : float4(0.25, 0, 0.25, 0); }   // (debug: the cache at the visible surface; magenta where it has no answer)
     float3 from = pos + n * Bias(length(pos - g_cameraPos));
     uint spp = max(g_giSpp, 1u); float3 sum = 0; float tSum = 0;
     for (uint s = 0; s < spp; ++s) {
-        uint k = g_frame * spp + s;
+        uint k = ((p_b & 1) && p_a == 2 ? g_frame >> 1 : g_frame) * spp + s;   // (a pixel traced every other frame still gets every member of its sequence)
         float3 d = CosineSample(n, float2(Rand(hp, k, 0), Rand(hp, k, 1)));
         RtHit h; float3 c;
         if (Closest(from, d, 0, g_giRayLength, h)) { c = Shade(hp, k, from + d * h.t, d, h); tSum += h.t; }
@@ -98,7 +98,31 @@ void trace(uint3 id : SV_DispatchThreadID)
         float l = Luma(c); if (l > g_giClamp) c *= g_giClamp / l;   // one very bright sample would take seconds to fade
         sum += c;
     }
-    u_0[hp] = float4(sum / spp, p_a == 1 ? 1 : tSum / spp);   // at full resolution (Settings::giFull) this is the result itself: a = 1 marks a traced surface, as the upsample does
+    return float4(sum / spp, p_a == 1 ? 1 : tSum / spp);   // at full resolution (Settings::giFull) this is the result itself: a = 1 marks a traced surface, as the upsample does
+}
+// p_b bit 0 (Settings::giChecker): half the pixels a frame, in a checkerboard that swaps every frame. A thread has two pixels side by side:
+// it traces one, and fills the other from the traced ones left, right, above and below (those its group has) by plane and normal. So every
+// thread has a ray to trace; with every other pixel skipped in place half of each wave would stand idle.
+groupshared float4 s_lit[64], s_at[64];
+[numthreads(8, 8, 1)]
+void trace(uint3 id : SV_DispatchThreadID, uint3 t : SV_GroupThreadID, uint slot : SV_GroupIndex)
+{
+    if (!(p_b & 1)) { if (all(id.xy * p_a < uint2(g_size))) u_0[id.xy] = Traced(id.xy); return; }
+    const uint odd = (id.y + g_frame) & 1; const uint2 hp = uint2(id.x * 2 + odd, id.y), gap = uint2(id.x * 2 + 1 - odd, id.y);
+    const bool in0 = all(hp * p_a < uint2(g_size)), in1 = all(gap * p_a < uint2(g_size));
+    float4 mine = in0 ? Traced(hp) : 0; s_lit[slot] = mine; s_at[slot] = in0 ? t_geo.Load(int3(hp * p_a, 0)) : 0;
+    if (in0) u_0[hp] = mine;
+    GroupMemoryBarrierWithGroupSync();
+    if (!in1) return;
+    float4 g = t_geo.Load(int3(gap * p_a, 0)); if (g.w <= 0) { u_0[gap] = 0; return; }
+    const int side = odd ? -1 : 1; float4 sum = 0; float w = 0;
+    const int2 at[4] = { int2(t.xy), int2(t.xy) + int2(side, 0), int2(t.xy) + int2(0, -1), int2(t.xy) + int2(0, 1) };
+    for (uint j = 0; j < 4; ++j) {
+        if (any(at[j] < 0) || any(at[j] > 7)) continue;
+        const uint q = at[j].y * 8 + at[j].x; const float4 gq = s_at[q]; if (gq.w <= 0) continue;
+        const float k = pow(saturate(dot(gq.xyz, g.xyz)), 8) * exp(-abs(gq.w - g.w) / (0.02 * g.w + 1)); sum += s_lit[q] * k; w += k;
+    }
+    u_0[gap] = w > 0.05 ? sum / w : Traced(gap);   // nothing of its surface around it: a ray of its own
 }
 // Outlier split (rtp::Settings::giHalfSplit; F4RHI_RR_GIHALF=2; dispatch of the upsample's shader over the HALF
 // resolution with p_b = 0x100, p_c = the factor k as a float). The raw half-resolution trace goes to Ray Reconstruction

@@ -98,6 +98,7 @@ struct Settings {
     UINT shadowHistory = 24, giHistory = 48;      // most frames accumulated
     UINT shadowAtrous = 3, giAtrous = 4;          // filter iterations (steps 1, 2, 4, ...)
     float shadowClamp = 1.0f, giClamp = 4.0f;     // history clamp (0: off). Shadows: in standard deviations of the neighbourhood's samples. Indirect light: in standard errors of the neighbourhood's mean, against the history's mean there
+    bool giChecker = false;             // indirect light: a ray at every other half-resolution pixel, the other half of them next frame; the gaps are filled from the traced neighbours on the same surface (rt_gi.hlsl; own denoiser only)
     float giSpots = 1.0f;               // indirect light: what a sample has above this many times its neighbours' mean is shared out over them (0: off; steps of a quarter; rt_denoise.hlsl "white spots")
     float shadowSigma = 3.0f, giSigma = 4.0f;     // luma edge-stopping, in standard deviations
     bool level = true;                  // indirect light from a denoiser outside: its detail at the own filter's brightness (rt_denoise.hlsl "level"); false: as it comes
@@ -241,6 +242,7 @@ public:
     ID3D12Resource* ShadowResult() const { return shadowResult_; }   // full resolution, R16G16B16A16_FLOAT
     ID3D12Resource* GiResult() const { return giResult_; }           // full resolution
     ID3D12Resource* GiHalf() const { return giHalfResult_; }         // half resolution, before the upsample
+    bool giChecker() const { return settings.giChecker && settings.denoise && !giHanded_ && !(settings.nrdGi && nrdBegun_); }
     ID3D12Resource* GiHistory() const { return giHistory_; }         // half resolution: the accumulation, a = frames accumulated (for tests)
     UINT HalfWidth() const { return hw_; } UINT HalfHeight() const { return hh_; }   // of the textures
     UINT RenderWidth() const { return rw_; } UINT RenderHeight() const { return rh_; }   // the rectangle of the last Bind: what is valid in the results (half-resolution ones: (n + 1) / 2)

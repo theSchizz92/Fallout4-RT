@@ -5955,6 +5955,7 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
         // constants
         rtp::Frame f; rtp::Constants& c = f.c;
         rn.passes.settings.scatter = !EnvIs("F4RHI_RTSCATTER", "0");   // the light's filters in grass and other tangles (rt_denoise.hlsl); live, so that one launch can show both
+        rn.passes.settings.giChecker = EnvIs("F4RHI_GI_CHECKER", "1");
         { char e[16]; const float k = GetEnvironmentVariableA("F4RHI_GI_SPOTS", e, sizeof e) ? (float)atof(e) : 1.0f; rn.passes.settings.giSpots = k >= 0 && k < 1000 ? k : 1.0f; }   // rare bright samples of the bounced light are shared out over their neighbours (0: off); live too
         memcpy(c.clipToWorld, ray.clipToWorld, 64);
         // view space of the normal target -> scene space: the transpose of the rotation in the game's view matrix, read the

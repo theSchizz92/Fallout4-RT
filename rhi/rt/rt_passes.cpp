@@ -408,7 +408,8 @@ void Passes::Gi(ID3D12GraphicsCommandList4* list)
     }
     giHanded_ = Outside(HAND_GI);
     { Tex* srv[kSrvs - 4] = { &geo_[c], &geoHalf_[p], &giPrev_ }; Tex* uav[kUavs] = { &giRaw_, nullptr, nullptr };
-      Dispatch(list, P_GI_TRACE, "gi trace", rhw_, rhh_, srv, uav, 2, 0, 0, (frame_.c.flags & FLAG_LIT) ? frame_.lit : nullptr, giHanded_ ? 0x100u : 0u); }
+      const bool checker = giChecker();
+      Dispatch(list, P_GI_TRACE, "gi trace", checker ? (rhw_ + 1) / 2 : rhw_, rhh_, srv, uav, 2, checker ? 1u : 0u, 0, (frame_.c.flags & FLAG_LIT) ? frame_.lit : nullptr, giHanded_ ? 0x100u : 0u); }
     if (giHanded_ && settings.giHold) { giHeld_ = true; return; }
     GiRest(list);
 }
@@ -442,7 +443,7 @@ void Passes::GiRest(ID3D12GraphicsCommandList4* list)
         Use(list, giRaw_, kRead); Use(list, giFilt_[0], kWrite);
         if (nrd->Radiance(list, *this, nrdGiSignal, a, giFilt_[0].r.Get())) { out = &giFilt_[0]; nrdRan_ |= 2; }
     }
-    if (settings.denoise && !taken && !(nrdRan_ & 2)) Denoise(list, "gi", 2, giRaw_, giHist_, giMom_, giFilt_, geoHalf_, settings.giHistory, settings.giClamp, settings.giAtrous, settings.giSigma, &out, settings.scatter ? 32u : 0u);
+    if (settings.denoise && !taken && !(nrdRan_ & 2)) Denoise(list, "gi", 2, giRaw_, giHist_, giMom_, giFilt_, geoHalf_, settings.giHistory, settings.giClamp * (giChecker() ? 1.414f : 1.0f) /* half the samples around a pixel are copies: the mean's error is that much larger than their count says */, settings.giAtrous, settings.giSigma, &out, settings.scatter ? 32u : 0u);
     // The own filter runs beside the other denoiser: that one leaves grass and other tangles as raw as they came (it tells surfaces apart by their
     // normals), and its brightness wanders. So tangles are this filter's, metal too (Settings::metalMark), and so is the brightness of all the rest (rt_denoise.hlsl "level").
     if (taken && out == &giOutside_ && settings.giAtrous) {
