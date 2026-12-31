@@ -178,6 +178,7 @@ static Img ReadBack(ID3D12Resource* tex)
             if (d.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) { const unsigned short* s = (const unsigned short*)row + x * 4; for (int k = 0; k < 4; ++k) o[k] = FromHalf(s[k]); }
             else if (d.Format == DXGI_FORMAT_R16G16_UNORM) { const unsigned short* s = (const unsigned short*)row + x * 2; o[0] = s[0] / 65535.0f; o[1] = s[1] / 65535.0f; }
             else if (d.Format == DXGI_FORMAT_R32_FLOAT) o[0] = ((const float*)row)[x];
+            else if (d.Format == DXGI_FORMAT_R16_FLOAT) o[0] = FromHalf(((const unsigned short*)row)[x]);
             else if (d.Format == DXGI_FORMAT_R16G16_FLOAT) { const unsigned short* s = (const unsigned short*)row + x * 2; o[0] = FromHalf(s[0]); o[1] = FromHalf(s[1]); }
             else if (d.Format == DXGI_FORMAT_R10G10B10A2_UNORM) { UINT v = ((const UINT*)row)[x]; o[0] = (v & 1023) / 1023.0f; o[1] = ((v >> 10) & 1023) / 1023.0f; o[2] = ((v >> 20) & 1023) / 1023.0f; o[3] = (v >> 30) / 3.0f; } } }
     rb->Unmap(0, nullptr); return im;

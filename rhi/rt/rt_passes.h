@@ -101,7 +101,9 @@ struct Settings {
     float giSpots = 1.0f;               // indirect light: what a sample has above this many times its neighbours' mean is shared out over them (0: off; steps of a quarter; rt_denoise.hlsl "white spots")
     float shadowSigma = 3.0f, giSigma = 4.0f;     // luma edge-stopping, in standard deviations
     bool level = true;                  // indirect light from a denoiser outside: its detail at the own filter's brightness (rt_denoise.hlsl "level"); false: as it comes
+    UINT levelFrames = 32;              // with level: over so many frames that detail is averaged (rt_denoise.hlsl "level_steady"); 0: not at all
     ID3D12Resource* metalMark = nullptr;   // with it: metal's indirect light is the own filter's too, not the outside denoiser's. The game's albedo target, readable, metal marked in its alpha (F4RHI_METAL; lighting\metal.hlsli); set for one frame
+    bool sunNearest = false;            // the sun's rays for a denoiser outside: every one looks for the nearest occluder (RT_HAND_NEAREST); off: only those between light and shadow (rt_rayregen_suite.hlsl)
     bool scatter = true;                // grass, twigs, thin things: the filter of the indirect light and of the lamps asks for a like distance only where next to no neighbour faces the same way (rt_denoise.hlsl "Scatter")
     bool atrousSkipFlat = false;        // the shadow filter passes a pixel through when nothing in its 3x3 is uncertain (fully lit or fully dark): the result differs by under 0.001 and most of a shadow picture costs one tap instead of 25
     // NVIDIA's NRD in place of the denoiser above (rt_nrd.h; needs Passes::nrd and denoise). Off by default.
@@ -247,7 +249,7 @@ public:
 
 private:
     struct Tex { Microsoft::WRL::ComPtr<ID3D12Resource> r; D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON; };
-    enum { kPasses = 48, kSrvs = 10, kUavs = 4, kSlots = kSrvs + kUavs, kPipelines = 17 };
+    enum { kPasses = 48, kSrvs = 10, kUavs = 4, kSlots = kSrvs + kUavs, kPipelines = 18 };
     bool LsNeed(Tex& t, UINT w, UINT h, DXGI_FORMAT f);
     bool MakeTex(Tex& t, UINT w, UINT h, DXGI_FORMAT f);
     bool OwnTextures(UINT scale);       // the own denoiser's history, moments and second filter texture of a signal (1 shadows, 2 indirect light), made the first time it runs
@@ -262,7 +264,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso_[kPipelines];
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap_;
     Microsoft::WRL::ComPtr<ID3D12Resource> cb_, dummy_, blueUpload_, noCache_;   // noCache_: what u8 is bound to when a frame has no radiance cache
-    Tex blue_, geo_[2], geoHalf_[2], shRaw_, shHist_[2], shMom_[2], shFilt_[2], giRaw_, giHist_[2], giMom_[2], giFilt_[2], giFull_, giPrev_, giRawFull_, giOutside_, giLevel_[2], giChange_[2], giGive_;   // giRawFull_: made on first use (Settings::giFull)
+    Tex blue_, geo_[2], geoHalf_[2], shRaw_, shHist_[2], shMom_[2], shFilt_[2], giRaw_, giHist_[2], giMom_[2], giFilt_[2], giFull_, giPrev_, giRawFull_, giOutside_, giLevel_[2], giDetail_[2], giChange_[2], giGive_;   // giRawFull_: made on first use (Settings::giFull)
     Tex lsRaw_, lsHalf_, lsSig_, lsRes_[2], lsUd_, lsUs_, lsAccD_[2], lsAccS_[2], lsHistD_[2], lsMomD_[2], lsFiltD_[2], lsHistS_[2], lsMomS_[2], lsFiltS_[2], lsOutD_, lsOutS_, lsShare_[2];
     Tex lsCen_; Microsoft::WRL::ComPtr<ID3D12Resource> lsCenRead_; UINT lsCenPitch_ = 0; bool lsCenAsked_ = false;
     bool lsReset_ = true, lsHookRaw_ = false; UINT lsHeldAt_ = ~0u - 1 /* the frame lsShare_ last took the raw estimates (Lights: hold) */, lsLast_ = ~0u, geoCur_ = 0, prepFrame_ = 0, lsW_ = 0, lsH_ = 0; UINT64 lsBytes_ = 0;
@@ -273,6 +275,7 @@ private:
     void GiRest(ID3D12GraphicsCommandList4* list); bool giHanded_ = false, giHeld_ = false; UINT outsideRan_ = 0; Tex* giTo_ = nullptr;   // giTo_: where the denoiser outside puts the indirect light
     bool Outside(UINT what) const { return settings.denoise && outside && (settings.outside & what); }
     DXGI_FORMAT extAFormat_ = DXGI_FORMAT_UNKNOWN; Tex* inMotionSlot_ = nullptr;   // Lights(): the view format of t_a when it is a game texture; a texture of the passes in the motion vectors' slot
+    UINT steadyAt_ = ~1u;               // the same for the outside denoiser's detail (rt_denoise.hlsl "level_steady")
     UINT ownAt_[2] = { ~1u, ~1u };      // the frame (cur_) the own denoiser last ran in, [0] shadows, [1] indirect light: after a gap its history is of another time and is not used
     UINT64 bytes_ = 0;
     Frame frame_;

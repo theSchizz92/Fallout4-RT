@@ -357,6 +357,7 @@ variable only.
 
 | Version | | What changed |
 |---|---|---|
+| 1.4.4-test1 | 30 December 2026 | a test version on the branch `rayregen-test`: AMD's Ray Regeneration without bright dots and with steadier light |
 | 1.4.3 | 30 December 2026 | works with the script extender (F4SE) and High FPS Physics Fix; the setup says when the shader file is from another version of the game |
 | 1.4.2 | 30 December 2026 | the setup works from every drive |
 | 1.4.1 | 30 December 2026 | a download with a setup, for the unchanged `Fallout4.exe`; all shader combinations prepared at the first start, so no stutter in new places; the log is written in the background |

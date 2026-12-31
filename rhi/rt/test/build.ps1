@@ -28,7 +28,7 @@ $shaders = @(
     @('rt_gi.hlsl', 'upsample', 'kRtGiUpsampleCs', 'rt_gi_upsample_cs.h'),
     @('rt_gi.hlsl', 'downsample', 'kRtGiDownsampleCs', 'rt_gi_downsample_cs.h'),
     @('rt_denoise.hlsl', 'temporal', 'kRtTemporalCs', 'rt_temporal_cs.h'), @('rt_denoise.hlsl', 'spots_give', 'kRtSpotsGiveCs', 'rt_spots_give_cs.h'), @('rt_denoise.hlsl', 'spots_take', 'kRtSpotsTakeCs', 'rt_spots_take_cs.h'),
-    @('rt_denoise.hlsl', 'atrous', 'kRtAtrousCs', 'rt_atrous_cs.h'), @('rt_denoise.hlsl', 'change', 'kRtChangeCs', 'rt_change_cs.h'), @('rt_denoise.hlsl', 'level_blocks', 'kRtLevelBlocksCs', 'rt_level_blocks_cs.h'), @('rt_denoise.hlsl', 'level', 'kRtLevelCs', 'rt_level_cs.h'),
+    @('rt_denoise.hlsl', 'atrous', 'kRtAtrousCs', 'rt_atrous_cs.h'), @('rt_denoise.hlsl', 'change', 'kRtChangeCs', 'rt_change_cs.h'), @('rt_denoise.hlsl', 'level_blocks', 'kRtLevelBlocksCs', 'rt_level_blocks_cs.h'), @('rt_denoise.hlsl', 'level', 'kRtLevelCs', 'rt_level_cs.h'), @('rt_denoise.hlsl', 'level_steady', 'kRtSteadyCs', 'rt_steady_cs.h'),
     @('rt_lights.hlsl', 'trace', 'kRtLightsTraceCs', 'rt_lights_trace_cs.h'),
     @('rt_lights.hlsl', 'accumulate', 'kRtLightsAccumulateCs', 'rt_lights_accumulate_cs.h'),
     @('rt_lights.hlsl', 'resolve', 'kRtLightsResolveCs', 'rt_lights_resolve_cs.h'),

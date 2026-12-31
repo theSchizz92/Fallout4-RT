@@ -25,10 +25,10 @@ What we could check without one is under "Tested". Work on it goes on in version
 | Light | With "Without lamps" | With "All" |
 |---|---|---|
 | Sun shadows | AMD | AMD |
-| Bounced light | AMD; how bright a patch is comes from our own filter | the same |
+| Bounced light | our own filter gives the light, AMD the fine detail on it | the same |
 | - on grass, twigs and other thin things | our own filter: AMD's leaves them as raw as they came | the same |
 | - on metal | our own filter: AMD's leaves soft blotches, and dark metal shows them | the same |
-| - on outlines against the sky | our own filter (new in 1.4) | the same |
+| - on outlines and along the picture's border | our own filter (against the sky since 1.4.0, before other surfaces since 1.4.4-test1) | the same |
 | Reflections on metal, a ray for every pixel | our own filter: about a quarter of the cost | the same |
 | Lamps | our own filter | AMD; may pulse |
 
@@ -66,6 +66,21 @@ projection matrices of this frame and the last. Metal is marked as a material of
 beside it. Up to the sixth test build its depth was 0. That is outside the library's range too, but in front of everything, and outlines
 against the sky came back as raw single rays: thin beams dark, with bright dots crawling along them.
 
+**What is done with AMD's bounced light.** On the RX 9070 XT it comes back with dots: single bright rays on plain walls, raw outlines, a raw last column of
+the picture. It may also lose light, and it wanders in brightness. So our own filter runs beside it (`rt_denoise.hlsl`: `level_blocks`, `level`, `level_steady`):
+
+1. AMD's picture is scaled to our filter's brightness, in patches of 8 x 8 pixels that blend into each other.
+2. No pixel may be further from ours than 1.35 times the darkest and the brightest our filter has on that surface around it.
+3. What is left of the difference is AMD's detail. It is averaged over the last 32 frames along the motion and put on our filter's light.
+
+A light that changes is seen at once, because it is in our filter's picture. The detail stays and the noise goes.
+
+**What is done with AMD's sun.** Where the 25 rays around a pixel that hit the same surface all say "lit" or all say "shadow", that is the answer. Where they
+disagree, AMD's answer stays, within what their share allows.
+
+**The sun's rays.** AMD wants to know how far off the thing in the way is, since that sets how soft a shadow's edge is. Finding the nearest thing took three times as long on the RX 9070 XT
+as finding any. Since 1.4.4-test1 a ray stops at the first thing it finds, and only between light and shadow a second, short ray looks for the nearest.
+
 ## Switches
 
 | Switch | Values | Default |
@@ -74,28 +89,32 @@ against the sky came back as raw single rays: thin beams dark, with bright dots 
 | `F4RHI_RAYREGEN_SIGNALS` | any of `sun`, `gi`, `reflections`, `lamps` with commas between: only these, metal's reflections too if named | unset |
 | `F4RHI_RAYREGEN_LEVEL` | 0: the bounced light's brightness as AMD's library gives it (it wanders, so the ground pulses) | 1 |
 | `F4RHI_RAYREGEN_METAL` | 0: metal's bounced light from AMD's library too | 1 |
+| `F4RHI_RAYREGEN_SUNRAYS` | `nearest`: every ray to the sun looks for the nearest thing in the way, as up to 1.4.3 (slower) | unset |
 | `F4RHI_RAYREGEN_STABILITY` | 0 to 1, AMD's "stability bias": sharper to steadier | 1, AMD's own |
 | `F4RHI_RAYREGEN_VALIDATE` | 1: AMD's checks of every call, its complaints in the log (slower) | 0 |
 | `F4RHI_RTREFLECT_DENOISE=rayregen` | the reflections alone, as in pull request 9 | unset |
 
-They can stand in `f4rhi.ini` beside the game or in the environment. The first four are read again while the game runs.
+They can stand in `f4rhi.ini` beside the game or in the environment. All but the last three are read again while the game runs.
 
 A signal keeps our own filter when its pass is off, with `F4RHI_GI=restir` (its samples depend on each other, which AMD's network is
 not made for), and after any failure; the log names the reason.
 
 ## Cost
 
-Measured on a player's Radeon RX 9070 XT at 2560 x 1440, FSR Quality (rendered: 1707 x 960), from the log's lines `gpu time`:
+Measured on a player's Radeon RX 9070 XT with 1.4.0, FSR Quality, the same walk, from the log's lines `gpu time`, in ms a frame:
 
-| | Ray Regeneration | Our own filter |
-|---|---|---|
-| Sun shadows | 0.13 ms | 0.75 ms |
-| Bounced light | 0.58 ms, and our own beside it | 0.34 to 0.42 ms |
-| What AMD's library reads (depth, motion, normals, colours) | 0.17 ms | - |
-| Lamps | 2.2 ms | about 0.5 ms |
+| | 2560 x 1440 | | 3840 x 2160 | |
+|---|---|---|---|---|
+| | Ray Regeneration | our own filter | Ray Regeneration | our own filter |
+| Sun: rays | - | - | 1.20 | 0.43 |
+| Sun: cleaning | 0.13 | 0.75 | 0.15 | 1.73 |
+| Bounced light: cleaning | 0.58, and our own beside it | 0.34 to 0.42 | 1.12, and our own beside it (1.09) | 0.96 |
+| What AMD's library reads and gives back | 0.17 | - | 0.60 | - |
+| Lamps ("All" only) | 2.2 | about 0.5 | not measured | 1.12 |
+| All our passes together, "Without lamps" | not measured | not measured | 12.07 | 11.16 |
 
-So "Without lamps" comes to about the same as Off there. At 3840 x 2160, FSR Quality, the same player's recording shows 40 to 42 frames a second against 51 to 56
-with Off, about 5 ms a frame. That is more than these figures and AMD's own (0.6 ms for the sun, about 1.4 ms for the bounced light) add up to. The reason is open.
+So "Without lamps" cost 0.9 ms more than Off at 3840 x 2160, and the sun's rays were most of that. 1.4.4-test1 makes those rays cheaper. We could measure that on an RTX 5090 only,
+where the difference is small: 0.44 ms against 0.52. What it brings on a Radeon is not measured yet.
 
 ## Tested
 
@@ -105,7 +124,7 @@ Without an AMD card. In place of AMD's library the tests load a stand-in (`rhi/r
 - looks at every pixel of the inputs: do depth, matrices and camera step lead to the place the motion vector names, do the normals
   fit the depth, is every value in its range;
 - cleans the signals with a simple filter from nothing but those inputs, so that the result can be compared with a reference;
-- can be told to show the faults seen on the real card: brightness that wanders, blotches, raw outlines against the sky.
+- can be told to show the faults seen on the real card: brightness that wanders, light that is lost, blotches, raw outlines, a raw last column, single bright rays.
 
 `rhi/rt/test/build_rayregen.ps1 -Fsr <kit> -Run` builds and runs all of it. The results:
 
@@ -114,7 +133,12 @@ Without an AMD card. In place of AMD's library the tests load a stand-in (`rhi/r
 | Motion vectors against depth, matrices and camera | within 0.03 pixels |
 | Raw sun shadow, raw bounced light, against many rays | within 0.3 % and 1 % of the reference's brightness |
 | Cleaned sun shadow, cleaned bounced light | within 1 % and 2 % of the reference's brightness |
-| Outlines against the sky, handed back raw by the stand-in | bounced light 2 % off; without this version's repair 66 % |
+| Outlines against the sky, handed back raw by the stand-in | bounced light 2 % off; without the repair 66 % |
+| Outlines before other surfaces, the same | bounced light 4 % off; without the repair 80 % |
+| Single bright rays, the same | 116 bright dots in a million pixels, our own filter 103; without the repair 21,000 |
+| Change of the bounced light from frame to frame, camera still | 0.22 %; our own filter on the same rays 0.17 %; without the repair 10 % |
+| Up to 60 % of the light lost by the stand-in | as bright as with our own filter, to 0.2 % |
+| The game at Faneuil Hall, walking, with these faults | 6 bright dots in a picture; with our own filters 3 to 6; 1.4.1 with the same faults 375 |
 | Resource states (a watcher beside every dispatch and barrier) | no texture in a wrong state |
 | AMD's real library on an NVIDIA card | refuses, and our own filters stay on |
 

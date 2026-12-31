@@ -47,8 +47,8 @@ bool Complain(const char* format, ...)   // false, for the caller to return
     return false;
 }
 struct Cb { float view[16], proj[16], prevView[16], prevProj[16]; float mvScale[3]; UINT reset; float jitter[2], prevJitter[2]; UINT size[2]; float bounds[2]; float delta[3]; float frames; };
-UINT Edge() { char e[8]; return GetEnvironmentVariableA("FFX_MOCK_EDGE", e, sizeof e) == 1 && e[0] >= '0' && e[0] <= '2' ? (UINT)(e[0] - '0') : 0; }   // (read at every call: a test compares)
-UINT Told(const char* name) { char e[32]; const DWORD n = GetEnvironmentVariableA(name, e, sizeof e); const float f = n && n < sizeof e ? (float)atof(e) : 0; UINT u; memcpy(&u, &f, 4); return f > 0 && f < 1 ? u : 0; }   // FFX_MOCK_DRIFT, FFX_MOCK_BLOTCH: looked at in every call
+UINT Edge() { char e[8]; return GetEnvironmentVariableA("FFX_MOCK_EDGE", e, sizeof e) == 1 && e[0] >= '0' && e[0] <= '3' ? (UINT)(e[0] - '0') : 0; }   // (read at every call: a test compares)
+UINT Told(const char* name) { char e[32]; const DWORD n = GetEnvironmentVariableA(name, e, sizeof e); const float f = n && n < sizeof e ? (float)atof(e) : 0; UINT u; memcpy(&u, &f, 4); return f > 0 && f < 1 ? u : 0; }   // FFX_MOCK_DRIFT, FFX_MOCK_BLOTCH, FFX_MOCK_SPARK: looked at in every call
 const UINT kStats = 32, kSlots = 4, kPerFrame = 32, kRing = 8;   // descriptors: kPerFrame tables of 8 a call, kRing calls
 struct Signal { UINT flag; const char* name; bool visibility; ComPtr<ID3D12Resource> mean[2], blur[2]; };
 enum { P_CHECK, P_TEMPORAL, P_BLUR, P_FINISH, P_KEEP, P_COUNT };
@@ -250,7 +250,7 @@ FFX_API_ENTRY ffxReturnCode_t ffxDispatch(ffxContext* context, const ffxDispatch
         Move(l, a, kRead, kWrite); Pass(c, l, P_BLUR, { z, m, n, mean }, a, { i, v, 1, 0, 0, 0, 0, 0 }); Move(l, a, kWrite, kRead);
         Move(l, b, kRead, kWrite); Pass(c, l, P_BLUR, { z, m, n, a }, b, { i, v, 2, 0, 0, 0, 0, 0 }); Move(l, b, kWrite, kRead);
         Move(l, a, kRead, kWrite); Pass(c, l, P_BLUR, { z, m, n, b }, a, { i, v, 4, 0, 0, 0, 0, 0 }); Move(l, a, kWrite, kRead);
-        Pass(c, l, P_FINISH, { z, m, n, a, res(in[i]->input) }, res(in[i]->output), { i, v, c.signals[i].flag == FFX_DENOISER_SIGNAL_INDIRECT_DIFFUSE ? Told("FFX_MOCK_BLOTCH") : 0, Edge(), 0, 0, c.signals[i].flag == FFX_DENOISER_SIGNAL_INDIRECT_DIFFUSE ? Told("FFX_MOCK_DRIFT") : 0, d.frameIndex });
+        Pass(c, l, P_FINISH, { z, m, n, a, res(in[i]->input) }, res(in[i]->output), { i, v, c.signals[i].flag == FFX_DENOISER_SIGNAL_INDIRECT_DIFFUSE ? Told("FFX_MOCK_BLOTCH") : 0, Edge(), Told("FFX_MOCK_SPARK"), 0, c.signals[i].flag == FFX_DENOISER_SIGNAL_INDIRECT_DIFFUSE ? Told("FFX_MOCK_DRIFT") : 0, d.frameIndex });
     }
     Move(l, c.past[now].Get(), kRead, kWrite); Pass(c, l, P_KEEP, { z, m, n }, c.past[now].Get(), { 0, 0, 0, 0, 0, 0, 0, 0 }); Move(l, c.past[now].Get(), kWrite, kRead);
     Move(l, c.stats.Get(), kWrite, D3D12_RESOURCE_STATE_COPY_SOURCE); l->CopyBufferRegion(c.readback.Get(), slot * kStats * 4, c.stats.Get(), 0, kStats * 4); Move(l, c.stats.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, kWrite);

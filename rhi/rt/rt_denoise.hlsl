@@ -259,7 +259,11 @@ void atrous(uint3 id : SV_DispatchThreadID)
 // p_b: LEVEL_SCALE scale it; LEVEL_METAL the game's albedo target is in t_geoPrev and metal bears its mark there (lighting/metal.hlsli): metal is this
 // filter's as well. It has little colour of its own and stands in the shade of its own roofs, so what the other one leaves of blotches in the bounced
 // light, and along an outline, is what one sees of it; its reflections come from their own filter beside it either way.
+// Every pixel, last: no channel further from this filter's own than LEVEL_ROOM times the least and the most it has on the same surface around. The other one lets
+// single bright rays through on plain walls (an RX 9070 XT again), as dots that flicker; and what warm light it loses beyond the blocks' reach comes back so.
 #define LEVEL 8
+#define LEVEL_ROOM 1.35
+#define LEVEL_STEP 0.03   // an outline before another surface: the depth jumps by this share, and not along the surface
 #define LEVEL_SCALE 1u
 #define LEVEL_METAL 2u
 static const int2 kRing[8] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1), int2(-1, -1), int2(1, -1), int2(-1, 1), int2(1, 1) };
@@ -272,7 +276,7 @@ void level_blocks(uint3 id : SV_DispatchThreadID)
     for (int y = 0; y < LEVEL; ++y) for (int x = 0; x < LEVEL; ++x) {
         const int2 q = at + int2(x, y); if (any(q >= size) || t_geo.Load(int3(q, 0)).w <= 0) continue;
         const float4 m = t_a.Load(int3(q, 0)); const float3 o = t_b.Load(int3(q, 0)).rgb; if (Mine(q, m.a) || !all(o < 65504.0)) continue;
-        a += float4(m.rgb, 1); b += float4(max(o, 0), 1);
+        a += float4(m.rgb, 1); b += float4(clamp(o, 0, m.rgb * 2 + 1e-4), 1);   // (the rare single ray does not count for what it is: it is cut below, and all around it would be darker for it)
     }
     const float n = max(a.a, 1); u_0[id.xy] = float4(a.rgb / n, a.a / (LEVEL * LEVEL)); u_1[id.xy] = float4(b.rgb / n, a.a / (LEVEL * LEVEL));
 }
@@ -280,19 +284,55 @@ void level_blocks(uint3 id : SV_DispatchThreadID)
 void level(uint3 id : SV_DispatchThreadID)
 {
     const int2 px = id.xy, size = PassSize(); if (px.x >= size.x || px.y >= size.y) return;
-    const float4 own = t_a.Load(int3(px, 0)); if (t_geo.Load(int3(px, 0)).w <= 0) { u_0[px] = own; return; }
-    float mine = Mine(px, own.a) ? 1 : 0;
-    for (int j = 0; j < 9 && mine < 1; ++j) { const int2 q = px + int2(j % 3 - 1, j / 3 - 1) * 2; if (j != 4 && all(q >= 0) && all(q < size) && Mine(q, t_a.Load(int3(q, 0)).a)) mine += 1.0 / 3; }
-    // Outlines against the sky are this filter's too: the other one hands them back all but raw (seen on an RX 9070 XT: a lit beam dark, with bright dots)
-    [loop] for (int e = 0; e < 16 && mine < 1; ++e) { const int2 q = px + kRing[e & 7] * (e < 8 ? 1 : 2); if (all(q >= 0) && all(q < size) && t_geo.Load(int3(q, 0)).w <= 0) mine = max(mine, e < 8 ? 1.0 : 0.5); }
-    if (mine >= 1) { u_0[px] = own; return; }
+    const float4 own = t_a.Load(int3(px, 0)), geo = t_geo.Load(int3(px, 0)); if (geo.w <= 0) { u_0[px] = own; return; }
+    float mine = Mine(px, own.a) ? 1 : 0, beside = 0; float3 least = own.rgb, most = own.rgb;
+    // Outlines are this filter's too, against the sky, before another surface and along the picture's border: the other one hands them back all but raw
+    // (seen on an RX 9070 XT: a lit beam dark, with bright dots; its last column single rays)
+    const float3 ray0 = Unproject(NdcOf(0.5), 1) - g_cameraPos, rayX = (Unproject(NdcOf(float2(1.5, 0.5)), 1) - g_cameraPos - ray0) * p_a, rayY = (Unproject(NdcOf(float2(0.5, 1.5)), 1) - g_cameraPos - ray0) * p_a;   // (as atrous)
+    const float3 pos = normalize(ray0 + rayX * px.x + rayY * px.y) * geo.w;
+    [loop] for (int e = 0; e < 16 && mine < 1; ++e) {
+        const int2 q = px + kRing[e & 7] * (e < 8 ? 1 : 2); const float edge = e < 8 ? 1.0 : 0.5; const bool in_ = all(q >= 0) && all(q < size); const float4 gq = in_ ? t_geo.Load(int3(q, 0)) : 0;
+        if (gq.w <= 0) { mine = max(mine, edge); continue; }
+        const float4 cq = t_a.Load(int3(q, 0)); if (e >= 8 && Mine(q, cq.a)) { beside += 1.0 / 3; continue; }
+        const float3 off = normalize(ray0 + rayX * q.x + rayY * q.y) * gq.w - pos;
+        if (abs(gq.w - geo.w) > LEVEL_STEP * min(gq.w, geo.w) && abs(dot(geo.xyz, off)) > 0.3 * length(off)) { mine = max(mine, edge); continue; }
+        least = min(least, cq.rgb); most = max(most, cq.rgb);
+    }
+    mine = max(mine, beside); if (mine >= 1) { u_0[px] = own; return; }
     float3 other = t_b.Load(int3(px, 0)).rgb; other = all(other < 65504.0) ? max(other, 0) : own.rgb;
     if (p_b & LEVEL_SCALE) {
         const float2 t = (px + 0.5) / LEVEL - 0.5; const int2 i = int2(floor(t)), last = (size + LEVEL - 1) / LEVEL - 1; const float2 f = t - i, g = 1 - f;
         const float2 k[4] = { g * g * g / 6, (4 - 6 * f * f + 3 * f * f * f) / 6, (4 - 6 * g * g + 3 * g * g * g) / 6, f * f * f / 6 };   // the cubic B-spline: no edges between blocks
         float3 a = 0, b = 0;
         for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x) { const int3 q = int3(clamp(i + int2(x, y) - 1, 0, last), 0); const float4 qa = t_c.Load(q); const float w = k[x].x * k[y].y * qa.a; a += qa.rgb * w; b += t_d.Load(q).rgb * w; }
-        other *= clamp((a + 1e-5) / (b + 1e-5), 0.6, 1.67);   // (as far as the other's brightness wanders; a light that changes in earnest shows at the other's speed)
+        other *= clamp((a + 1e-5) / (b + 1e-5), 0.25, 4);   // (as far as the other's brightness may wander, or it lose a colour: firelight came back a quarter weaker on an RX 9070 XT)
+        other = clamp(other, least / LEVEL_ROOM, most * LEVEL_ROOM);
     }
     u_0[px] = float4(lerp(other, own.rgb, mine), own.a);
+}
+
+// What the other one adds is fine detail, which stays where it is; what comes and goes in it from frame to frame is noise. So of its picture only the detail counts, as
+// a factor on this filter's light, averaged over the last frames along the motion: this filter's light changes at once, and the picture is as steady as with it alone.
+// t_a this filter's result, t_b level's, t_c last frame's factors less 1 (a: their frames), u_0 the light, u_1 the factors less 1. (Less 1: a half float is cut
+// off, not rounded, when it is written, and 32 frames of that took a hundredth of the light away.) p_b: the most frames. p_d bit 0: there is no last frame.
+#define DETAIL 1.5   // and no factor beyond this, or below its inverse
+[numthreads(8, 8, 1)]
+void level_steady(uint3 id : SV_DispatchThreadID)
+{
+    const int2 px = id.xy, size = PassSize(); if (any(px >= size)) return;
+    const float4 own = t_a.Load(int3(px, 0)), geo = t_geo.Load(int3(px, 0)); if (geo.w <= 0) { u_0[px] = own; u_1[px] = 0; return; }
+    const float3 now = clamp((t_b.Load(int3(px, 0)).rgb + 1e-4) / (own.rgb + 1e-4), 1 / DETAIL, DETAIL); float4 was = 0; float w = 0;
+    if (!(p_d & 1)) {   // where this was last frame: as temporal does it
+        const int2 fpx = px * p_a; const float2 prevUv = (fpx + 0.5) * g_invSize + t_motion.Load(int3(fpx, 0));
+        float2 pp = (prevUv * g_size - 0.5) / p_a; if (g_flags & RT_FLAG_JITTER_EXACT) pp += (g_prevJitter - g_jitter) / p_a;
+        const int2 ip = int2(floor(pp)); const float2 f = pp - ip; const float3 view = ViewDir(fpx + 0.5);
+        const float expect = length(g_cameraPos + view * geo.w - g_prevCameraPos), tol = expect * (0.02 + 2.0 * p_a * g_invSize.y / max(abs(dot(geo.xyz, view)), 0.02));
+        for (int j = 0; j < 4; ++j) {
+            const int2 o = int2(j & 1, j >> 1), q = ip + o; if (any(q < 0) || any(q >= size)) continue;
+            const float4 gp = t_geoPrev.Load(int3(q, 0)); if (gp.w <= 0 || abs(gp.w - expect) > tol || dot(gp.xyz, geo.xyz) < 0.85) continue;
+            const float wj = (o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y); was += t_c.Load(int3(q, 0)) * wj; w += wj;
+        }
+    }
+    const float seen = w > 0.01 ? was.a / w : 0, len = min(seen + 1, float(p_b)); const float3 k = seen > 0 ? lerp(was.rgb / w, now - 1, 1 / len) : now - 1;
+    u_0[px] = float4(own.rgb * (1 + k * saturate(len / 8)), own.a); u_1[px] = float4(k, len);   // (ground that has just come into view: this filter's alone at first)
 }

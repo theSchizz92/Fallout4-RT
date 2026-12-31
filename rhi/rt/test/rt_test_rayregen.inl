@@ -38,6 +38,7 @@ static int RayRegenTests(const Camera& cam, const std::string& out)
     gExtraFlags |= rtp::FLAG_GEO_NORMAL;   // as the game runs the passes
     gCropRead = true; const UINT both = rtp::HAND_SUN | rtp::HAND_GI;
 
+    { char e[16]; if (GetEnvironmentVariableA("RT_LEVELFRAMES", e, sizeof e)) passes.settings.levelFrames = (UINT)atoi(e); }
     printf("\nthe hand-over, a moving camera, the projection shifted each frame:\n");
     Camera a = cam, b = cam; auto step = [&]() { b = a; a.eye = a.eye + V3{ 6, 3, 1 }; a.target = a.target + V3{ 6, 3, 1.5f }; a.Update(); };
     Opt o; RayOn(both); passes.ResetHistory(); gAutoJitter = true;
@@ -74,6 +75,49 @@ static int RayRegenTests(const Camera& cam, const std::string& out)
         for (int mode = 0; mode < 4; ++mode) printf("        %s: the sun %.4f off (brightness %.4f), indirect light %.4f off (%.4f); %d pixels\n", mode == 0 ? "filtered " : mode == 1 ? "raw if the sky were in front" : mode == 2 ? "raw always" : "raw always, without our own filter beside it", e[mode][0], m[mode][0], e[mode][1], m[mode][1], n);
         Expect(n > 200 && e[1][0] <= e[0][0] + 0.002 && e[1][1] <= e[0][1] + 0.002, "the sky lies behind everything it is handed over with");
         Expect(e[2][0] < e[0][0] + 0.02 && e[2][1] < e[0][1] + 0.02 && e[3][1] > 5 * e[2][1], "and where the denoiser gives outlines back raw all the same, the picture has them as clean as without");
+    }
+    if (mock) {
+        printf("\noutlines before other surfaces, the picture's last column, and single bright rays on plain walls (the stand-in shows all three, as an RX 9070 XT did):\n");
+        struct Look { double sun, soft, gi, dots, flicker, column; } look[5]; const bool level = passes.settings.level, scatter = passes.settings.scatter; int jumps = 0;
+        for (int mode = 0; mode < 5; ++mode) {   // our own filters; the stand-in without faults; with them; with them and without our own filter beside it; our own filters on the rays it asks for (white noise)
+            SetEnvironmentVariableA("FFX_MOCK_EDGE", mode < 2 ? "0" : "3"); SetEnvironmentVariableA("FFX_MOCK_SPARK", mode < 2 ? nullptr : "0.1"); passes.settings.level = level && mode != 3; passes.settings.scatter = scatter && mode != 3;
+            RayOn(mode ? both : 0); if (mode == 4) passes.outside = [](ID3D12GraphicsCommandList4*, const rtp::HandOver&) { return false; }; passes.ResetHistory(); for (int i = 0; i < 40; ++i) Frame(cam, cam, o);
+            Look l = {}; double r0 = 0, r1 = 0, rs = 0, rc = 0, rf = 0, n0 = 0; Img s, g, was; const int kLast = 6; jumps = 0;
+            for (int f = 0; f < kLast; ++f) {
+                Frame(cam, cam, o); s = ReadBack(passes.ShadowResult()); g = ReadBack(passes.GiHalf());
+                auto sum = [](const float* p) { return (double)p[0] + p[1] + p[2]; };
+                for (int half = 0; half < 2; ++half) { const Img &a = half ? g : s, &ref = half ? giRef : shadowRef; const int k = half ? 2 : 1;
+                    for (int y = 1; y + 1 < a.h; ++y) for (int x = 1; x < a.w; ++x) { auto z = [&](int i, int j) { return depth.at(std::min(i * k, depth.w - 1), std::min(j * k, depth.h - 1))[0]; }; const float z0 = z(x, y); if (z0 >= 0.99999f) continue;
+                        const double v = sum(a.at(x, y)), w = sum(ref.at(x, y)); if (x + 1 == a.w) { if (half) { l.column += std::fabs(v - w); rc += w; } continue; }
+                        bool jump = false, sky = false; for (int e = 0; e < 4; ++e) { const float q = z(x + (e == 0) - (e == 1), y + (e == 2) - (e == 3)); sky |= q >= 0.99999f; jump |= std::fabs((1 - q) - (1 - z0)) > 0.05f * std::min(1 - q, 1 - z0); }   // (1 - depth goes with 1 / distance)
+                        if (jump && !sky) { bool soft = false; if (!half) for (int e = 0; e < 25 && !soft; ++e) { const float t = ref.at(std::min(std::max(x + e % 5 - 2, 0), a.w - 1), std::min(std::max(y + e / 5 - 2, 0), a.h - 1))[1]; soft = t > 0.02f && t < 0.98f; }   // (a shadow's soft edge meets the outline: their rays disagree)
+                            (half ? l.gi : soft ? l.soft : l.sun) += std::fabs(v - w); (half ? r1 : soft ? rs : r0) += w; ++jumps; }
+                        if (half) { ++n0; if (v > 1.6 * w + 0.01) l.dots += 1; if (f) { l.flicker += std::fabs(v - sum(was.at(x, y))); rf += w; } } } }
+                was = g;
+            }
+            l.sun /= r0; l.soft /= rs; l.gi /= r1; l.dots /= n0 / 1e6; l.flicker /= rf; l.column /= rc; look[mode] = l;
+            printf("        %s: outlines, the sun %.4f off (in soft shadow edges %.4f), indirect light %.4f; its last column %.4f off; %.0f bright dots in a million pixels; from frame to frame it changes by %.4f\n", mode == 0 ? "our own filters         " : mode == 1 ? "the stand-in            " : mode == 2 ? "with the faults         " : mode == 3 ? "and without our own filter" : "our own, on its rays    ", l.sun, l.soft, l.gi, l.column, l.dots, l.flicker);
+        }
+        SetEnvironmentVariableA("FFX_MOCK_EDGE", nullptr); SetEnvironmentVariableA("FFX_MOCK_SPARK", nullptr); passes.settings.level = level; passes.settings.scatter = scatter;
+        Expect(jumps > 2000 && look[2].sun < look[1].sun + 0.02, "outlines before other surfaces have the sun of their own surface (%.4f off, without the faults %.4f)", look[2].sun, look[1].sun);
+        Expect(look[2].gi < look[1].gi + 0.03 && look[2].column < look[1].column + 0.03 && look[3].gi > 3 * look[2].gi, "their indirect light and the last column's are as clean as without the faults");
+        Expect(look[2].dots < 1.2 * look[0].dots + 20 && look[3].dots > 10 * look[2].dots + 100, "single bright rays leave no dots");
+        Expect(look[2].flicker < 1.5 * look[4].flicker, "and from frame to frame the light is about as steady as our own filter's on the same rays (%.4f; without the repair %.4f)", look[4].flicker, look[3].flicker);
+    }
+    if (mock) {
+        printf("\nlight lost on the way (the stand-in takes up to 60 %% away in wide patches that wander):\n");
+        double m[3][2]; for (int mode = 0; mode < 3; ++mode) { SetEnvironmentVariableA("FFX_MOCK_DRIFT", mode == 1 ? "0.6" : nullptr); RayOn(both); if (mode == 2) passes.outside = [](ID3D12GraphicsCommandList4*, const rtp::HandOver&) { return false; }; passes.ResetHistory(); for (int i = 0; i < 60; ++i) Frame(cam, cam, o);
+            const Img g = ReadBack(passes.GiHalf()); double low = 1e9; const int B = 48; for (int y = 0; y + B <= g.h; y += B) for (int x = 0; x + B <= g.w; x += B) { double a = 0, r = 0; for (int j = 0; j < B; ++j) for (int i = 0; i < B; ++i) { const float *p = g.at(x + i, y + j), *q = giRef.at(x + i, y + j); a += p[0] + p[1] + p[2]; r += q[0] + q[1] + q[2]; } if (r > B * B * 0.01) low = std::min(low, a / r); }
+            m[mode][0] = MeanLum(g) / MeanLum(giRef); m[mode][1] = low; }
+        SetEnvironmentVariableA("FFX_MOCK_DRIFT", nullptr);
+        Expect(std::fabs(m[1][0] - m[2][0]) < 0.02 && m[1][1] > m[2][1] - 0.04, "the picture is as bright as with our own filter: %.4f of the reference against %.4f; the darkest patch %.3f against %.3f", m[1][0], m[2][0], m[1][1], m[2][1]);
+    }
+    printf("\nthe sun's distances (any occluder's first, the nearest one's between light and shadow):\n");
+    {
+        Img t[2]; for (int k = 0; k < 2; ++k) { RayOn(rtp::HAND_SUN); passes.settings.sunNearest = k == 1; passes.ResetHistory(); frameIndex = 7000; for (int i = 0; i < 4; ++i) Frame(cam, cam, o); t[k] = ReadBack(ray.SunIn()); } passes.settings.sunNearest = false;
+        double n = 0, between = 0, wrong = 0, wrongBetween = 0, flips = 0; for (int y = 8; y + 8 < t[0].h; ++y) for (int x = 8; x + 8 < t[0].w; ++x) { const float a = t[0].at(x, y)[0], b = t[1].at(x, y)[0]; flips += (a >= 65000) != (b >= 65000); if (b >= 65000 || b <= 0) continue; ++n;
+            bool m = false; for (int e = 0; e < 9 && !m; ++e) m = t[1].at(x + e % 3 - 1, y + e / 3 - 1)[0] >= 65000; between += m; const bool off = std::fabs(a - b) > 0.02 * b + 0.01; wrong += off; wrongBetween += off && m; }
+        Expect(n > 10000 && between > 1000 && !flips && wrongBetween <= 0.001 * between, "light or shadow is the same at every pixel; between the two the distance is the nearest occluder's (%.0f of %.0f pixels differ; elsewhere %.1f %%, where it does not matter)", wrongBetween, between, 100 * (wrong - wrongBetween) / (n - between));
     }
     printf("\nswitching:\n");
     {

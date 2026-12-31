@@ -42,6 +42,7 @@ cbuffer RtCb : register(b0)
     // spatial reuse: how far a neighbour may be, in pixels; most frames a reservoir counts for; a denoised share above 1 - snap is 1; the source radius the player's own body is shadowed with (0: as everything else)
 };
 cbuffer PassCb : register(b1) { uint p_a, p_b, p_c, p_d; }   // per dispatch; meaning in each shader
+#define RT_HAND_NEAREST 0x200u   // with it, the sun's: every ray looks for the nearest occluder at once (rt_shadow.hlsl)
 #define RT_HAND 0x100u   // p_d of the sun's and the indirect light's trace: this signal goes to a denoiser that wants raw samples (rtp::Settings::outside; docs\port\fsr_rayregen.md): white noise, one sample a pixel, and in alpha how far the ray went (65504: it met nothing)
 
 #define RT_FLAG_SUN        1u   // the sun lights hits (off in plain interiors)
@@ -320,12 +321,13 @@ float3 Visibility(float3 o, float3 d, float tMin, float tMax)
 // end at the first surface met but at the nearest (a far occluder found first would give a penumbra far too wide).
 // t: distance to the nearest opaque surface; with nothing opaque in the way, to the nearest glass or thin layer that
 // tinted the light; kRtNoOccluder when the light arrives untouched.
+// flags RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH: whether anything is in the way, as quick as Visibility; t is then only some occluder's.
 static const float kRtNoOccluder = 65504.0;   // the largest half float
-float3 VisibilityT(float3 o, float3 d, float tMin, float tMax, out float t)
+float3 VisibilityT(float3 o, float3 d, float tMin, float tMax, out float t, const uint flags = 0)
 {
     RayDesc r; r.Origin = o; r.Direction = d; r.TMin = tMin; r.TMax = tMax;
     RT_QUERY;
-    q.TraceRayInline(g_scene, 0, RT_MASK_OPAQUE | RT_MASK_CUTOUT | RT_MASK_GLASS | RT_MASK_LOD | g_rtBody, r);
+    q.TraceRayInline(g_scene, flags, RT_MASK_OPAQUE | RT_MASK_CUTOUT | RT_MASK_GLASS | RT_MASK_LOD | g_rtBody, r);
     float3 through = 1; float tGlass = kRtNoOccluder; uint layers = 0;
     while (q.Proceed()) {
         if (q.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
@@ -374,6 +376,19 @@ bool Closest(float3 o, float3 d, float tMin, float tMax, out RtHit h)
 // How far off the surface a ray starts (the depth buffer's position is less exact far away; the growth is capped so
 // that the start never crosses a thin wall).
 float Bias(float dist) { return g_rayBias * min(1 + dist * g_biasGrow, g_biasMax); }
+// The sun ray of a pixel (rt_shadow.hlsl; again in rt_rayregen_suite.hlsl, for the nearest occluder): where it starts, and sample k's direction.
+// leaf: the surface faces away and the leaf the pixel lies on does not count (rt_shadow.hlsl, RT_FLAG_BACKSUN).
+float3 SunRayFrom(float3 pos, float3 n, float dist, out bool leaf)
+{
+    const bool away = dot(n, g_toSun) <= 0, sheets = away && (g_flags & RT_FLAG_BACK_SHEETS); leaf = away && !sheets;
+    return pos + (sheets ? -n : n) * Bias(dist);
+}
+float3 SunRayTo(uint2 px, uint k, float3 n, float dist, bool leaf)
+{
+    const float3 dir = SunSample(float2(Rand(px, k, 0), Rand(px, k, 1)));
+    if (leaf) g_ownSheet = 2 * Bias(dist) / max(-dot(n, dir), 0.25);   // the sheet itself is met at half of this
+    return dir;
+}
 // What light l gives a surface at `at` facing n, before any shadow: the game's colour x falloff x cone x N.L.
 // `to`: unit vector to the light, `dist` its distance.
 float3 LightAt(RtLight l, float3 at, float3 n, out float3 to, out float dist)

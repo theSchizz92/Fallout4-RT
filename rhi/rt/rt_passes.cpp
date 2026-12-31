@@ -18,6 +18,7 @@
 #include "rt_atrous_cs.h"
 #include "rt_change_cs.h"
 #include "rt_level_blocks_cs.h"
+#include "rt_steady_cs.h"
 #include "rt_level_cs.h"
 #include "rt_lights_trace_cs.h"
 #include "rt_lights_accumulate_cs.h"
@@ -31,7 +32,7 @@ namespace rtp {
 static_assert(sizeof(Constants) == 592, "Constants must match RtCb in rt_common.hlsli");
 static_assert(sizeof(Light) == 64, "Light must match RtLight in rt_common.hlsli");
 static_assert(sizeof(Instance) == 64, "Instance must match RtInstance in rt_common.hlsli");
-enum { P_PREP, P_SHADOW, P_GI_TRACE, P_GI_UPSAMPLE, P_TEMPORAL, P_ATROUS, P_LS_TRACE, P_LS_ACCUMULATE, P_LS_RESOLVE, P_LS_DOWN, P_LS_CENSUS, P_GI_DOWNSAMPLE, P_CHANGE, P_LEVEL_BLOCKS, P_LEVEL, P_SPOTS_GIVE, P_SPOTS_TAKE, P_COUNT };
+enum { P_PREP, P_SHADOW, P_GI_TRACE, P_GI_UPSAMPLE, P_TEMPORAL, P_ATROUS, P_LS_TRACE, P_LS_ACCUMULATE, P_LS_RESOLVE, P_LS_DOWN, P_LS_CENSUS, P_GI_DOWNSAMPLE, P_CHANGE, P_LEVEL_BLOCKS, P_LEVEL, P_SPOTS_GIVE, P_SPOTS_TAKE, P_STEADY, P_COUNT };
 enum { kFrameSets = 4, kCbSlots = 64, kCbSize = 768 };
 const D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
@@ -167,7 +168,7 @@ bool Passes::Init(ID3D12Device5* device, UINT width, UINT height, UINT maxMateri
     static const struct { const unsigned char* code; size_t size; } shaders[P_COUNT] = {
         { kRtPrepCs, sizeof kRtPrepCs }, { kRtShadowCs, sizeof kRtShadowCs }, { kRtGiTraceCs, sizeof kRtGiTraceCs },
         { kRtGiUpsampleCs, sizeof kRtGiUpsampleCs }, { kRtTemporalCs, sizeof kRtTemporalCs }, { kRtAtrousCs, sizeof kRtAtrousCs },
-        { kRtLightsTraceCs, sizeof kRtLightsTraceCs }, { kRtLightsAccumulateCs, sizeof kRtLightsAccumulateCs }, { kRtLightsResolveCs, sizeof kRtLightsResolveCs }, { kRtLightsDownCs, sizeof kRtLightsDownCs }, { kRtLightsCensusCs, sizeof kRtLightsCensusCs }, { kRtGiDownsampleCs, sizeof kRtGiDownsampleCs }, { kRtChangeCs, sizeof kRtChangeCs }, { kRtLevelBlocksCs, sizeof kRtLevelBlocksCs }, { kRtLevelCs, sizeof kRtLevelCs }, { kRtSpotsGiveCs, sizeof kRtSpotsGiveCs }, { kRtSpotsTakeCs, sizeof kRtSpotsTakeCs } };
+        { kRtLightsTraceCs, sizeof kRtLightsTraceCs }, { kRtLightsAccumulateCs, sizeof kRtLightsAccumulateCs }, { kRtLightsResolveCs, sizeof kRtLightsResolveCs }, { kRtLightsDownCs, sizeof kRtLightsDownCs }, { kRtLightsCensusCs, sizeof kRtLightsCensusCs }, { kRtGiDownsampleCs, sizeof kRtGiDownsampleCs }, { kRtChangeCs, sizeof kRtChangeCs }, { kRtLevelBlocksCs, sizeof kRtLevelBlocksCs }, { kRtLevelCs, sizeof kRtLevelCs }, { kRtSpotsGiveCs, sizeof kRtSpotsGiveCs }, { kRtSpotsTakeCs, sizeof kRtSpotsTakeCs }, { kRtSteadyCs, sizeof kRtSteadyCs } };
     static_assert(P_COUNT <= kPipelines, "a place for every pipeline");
     for (int i = 0; i < P_COUNT; ++i) {
         D3D12_COMPUTE_PIPELINE_STATE_DESC d = {}; d.pRootSignature = root_.Get(); d.CS.pShaderBytecode = shaders[i].code; d.CS.BytecodeLength = shaders[i].size;
@@ -200,7 +201,7 @@ bool Passes::Init(ID3D12Device5* device, UINT width, UINT height, UINT maxMateri
     ok = ok && MakeTex(shFilt_[0], w_, h_, F) && (!gi || MakeTex(giFilt_[0], hw_, hh_, F));   // where a denoiser's result lands, NRD's too
     // the rest of the own denoiser's textures wait until it runs (OwnTextures): with NRD denoising a signal they are never made
     for (int i = 0; i < 2; ++i) { shHist_[i].r.Reset(); shMom_[i].r.Reset(); giHist_[i].r.Reset(); giMom_[i].r.Reset(); }
-    shFilt_[1].r.Reset(); giFilt_[1].r.Reset(); giRawFull_.r.Reset(); giOutside_.r.Reset(); giLevel_[0].r.Reset(); giLevel_[1].r.Reset(); giChange_[0].r.Reset(); giChange_[1].r.Reset(); giGive_.r.Reset(); (void)M;
+    shFilt_[1].r.Reset(); giFilt_[1].r.Reset(); giRawFull_.r.Reset(); giOutside_.r.Reset(); giLevel_[0].r.Reset(); giLevel_[1].r.Reset(); giDetail_[0].r.Reset(); giDetail_[1].r.Reset(); giChange_[0].r.Reset(); giChange_[1].r.Reset(); giGive_.r.Reset(); (void)M;
     if (!ok) { error_ = "textures"; return false; }
     return true;
 }
@@ -372,7 +373,7 @@ void Passes::Shadow(ID3D12GraphicsCommandList4* list)
 {
     Tex* srv[kSrvs - 4] = { &geo_[cur_ & 1] }; Tex* uav[kUavs] = { &shRaw_, nullptr, nullptr };
     const bool hand = Outside(HAND_SUN);
-    Dispatch(list, P_SHADOW, "shadow trace", rw_, rh_, srv, uav, 0, 0, 0, nullptr, hand ? 0x100u : 0u);
+    Dispatch(list, P_SHADOW, "shadow trace", rw_, rh_, srv, uav, 0, 0, 0, nullptr, hand ? settings.sunNearest ? 0x300u : 0x100u : 0u);
     Tex* out = &shRaw_; nrdRan_ &= ~1u;
     if (hand) {
         Use(list, shRaw_, kRead); Use(list, shFilt_[0], kWrite);
@@ -452,6 +453,11 @@ void Passes::GiRest(ID3D12GraphicsCommandList4* list)
             if (settings.level) { Tex* srv[kSrvs - 4] = { &geoHalf_[c], nullptr, own, &giOutside_, nullptr, nullptr }; Tex* uav[kUavs] = { &giLevel_[0], &giLevel_[1], nullptr }; Dispatch(list, P_LEVEL_BLOCKS, "gi level", (rhw_ + 7) / 8, (rhh_ + 7) / 8, srv, uav, 2, metal, 0, nullptr, 0, nullptr, marks); }
             Tex* to = own == &giFilt_[0] ? &giFilt_[1] : &giFilt_[0]; Tex* srv[kSrvs - 4] = { &geoHalf_[c], nullptr, own, &giOutside_, &giLevel_[0], &giLevel_[1] }; Tex* uav[kUavs] = { to, nullptr, nullptr };
             Dispatch(list, P_LEVEL, "gi level", rhw_, rhh_, srv, uav, 2, (settings.level ? 1u : 0u) | metal, 0, nullptr, 0, nullptr, marks); out = to;
+            const UINT p = c ^ 1;   // its detail, averaged over the frames, on the own filter's light
+            if (settings.level && settings.levelFrames > 1 && (giDetail_[1].r || (MakeTex(giDetail_[0], hw_, hh_, DXGI_FORMAT_R16G16B16A16_FLOAT) && MakeTex(giDetail_[1], hw_, hh_, DXGI_FORMAT_R16G16B16A16_FLOAT)))) {
+                Tex* sv[kSrvs - 4] = { &geoHalf_[c], &geoHalf_[p], own, to, &giDetail_[p], nullptr }; Tex* uv[kUavs] = { &giOutside_, &giDetail_[c], nullptr };
+                Dispatch(list, P_STEADY, "gi level", rhw_, rhh_, sv, uv, 2, settings.levelFrames, 0, nullptr, steadyAt_ + 1 != cur_ ? 1u : 0u); steadyAt_ = cur_; out = &giOutside_;
+            }
         }
     }
     Use(list, *out, D3D12_RESOURCE_STATE_COPY_SOURCE); Use(list, giPrev_, D3D12_RESOURCE_STATE_COPY_DEST);

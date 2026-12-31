@@ -32,6 +32,7 @@ int RayRegen::Offered(ID3D12Device*, char* why, size_t size) { snprintf(why, siz
 bool RayRegen::Init(ID3D12Device5*, void (*)(const char*)) { return false; }
 bool RayRegen::Ready() const { return false; }
 const char* RayRegen::Error() const { return "this build has no Ray Regeneration (no FidelityFX SDK with its denoiser at build time)"; }
+ID3D12Resource* RayRegen::SunIn() const { return nullptr; }
 bool RayRegen::Fits(UINT, UINT) const { return true; }
 bool RayRegen::Denoise(ID3D12GraphicsCommandList4*, Reflections&, const ReflectFrame&, const ReflectSignal&, bool) { return false; }
 bool RayRegen::FitsRendered(UINT, UINT) const { return true; }
@@ -71,7 +72,7 @@ const struct { const void* code; size_t bytes; } kShaders[S_COUNT] = {
     { kRtRayregenGeometryCs, sizeof kRtRayregenGeometryCs }, { kRtRayregenSignalCs, sizeof kRtRayregenSignalCs }, { kRtRrgGuidesCs, sizeof kRtRrgGuidesCs }, { kRtRrgAlbedosCs, sizeof kRtRrgAlbedosCs },
     { kRtRrgSunInCs, sizeof kRtRrgSunInCs }, { kRtRrgSunOutCs, sizeof kRtRrgSunOutCs }, { kRtRrgGiInCs, sizeof kRtRrgGiInCs }, { kRtRrgReflectionInCs, sizeof kRtRrgReflectionInCs },
     { kRtRrgLightsInCs, sizeof kRtRrgLightsInCs }, { kRtRrgLightsOutCs, sizeof kRtRrgLightsOutCs } };
-enum : UINT { RRG_SRGB = 0x10, RRG_REFL = 0x20, RRG_MATERIAL = 0x40, RRG_ALBEDO = 0x80, RRG_METAL = 0x100, RRG_ENV = 0x200, RRG_GGX = 0x400, RRG_NOTHING = 0x800 };   // rt_rayregen_suite.hlsl
+enum : UINT { RRG_SRGB = 0x10, RRG_REFL = 0x20, RRG_MATERIAL = 0x40, RRG_ALBEDO = 0x80, RRG_METAL = 0x100, RRG_ENV = 0x200, RRG_GGX = 0x400, RRG_NOTHING = 0x800, RRG_NEAREST = 0x1000 };   // rt_rayregen_suite.hlsl
 }
 struct RayRegen::Impl {
     ComPtr<ID3D12Device5> device;
@@ -184,6 +185,7 @@ RayRegen::RayRegen() : p_(new Impl) {}
 RayRegen::~RayRegen() { delete p_; }   // (the contexts are left to the process's end: AMD's library may already be unloaded here)
 bool RayRegen::Ready() const { return p_->ready; }
 const char* RayRegen::Error() const { return p_->error; }
+ID3D12Resource* RayRegen::SunIn() const { return p_->contexts[C_SUN].in[0].r.Get(); }
 bool RayRegen::Fits(UINT width, UINT height) const { const Context& k = p_->contexts[C_REFLECTIONS]; return !k.x || (k.w == width && k.h == height); }
 bool RayRegen::FitsRendered(UINT w, UINT h) const
 {
@@ -281,7 +283,7 @@ bool RayRegen::Take(ID3D12GraphicsCommandList4* list, Passes& p, const HandOver&
     i.Guide(d, list, i.full, true, true);
     ffxDispatchDescDenoiserDominantLight dl = {}; ffxDispatchDescDenoiserDirectDiffuse dd = {}; ffxDispatchDescDenoiserDirectSpecular ds = {}; const UINT gap = k.last + 1 != c.frame; k.last = c.frame;
     if (sun) {
-        Use(list, k.in[0], kWrite); ID3D12Resource* srv[6] = { nullptr, nullptr, job.in }; ID3D12Resource* uav[3] = { k.in[0].r.Get() }; p.Custom(list, i.pso[S_SUN_IN].Get(), "rayregen inputs", w, h, srv, uav, 1, Bits(kMetres), true);
+        Use(list, k.in[0], kWrite); ID3D12Resource* srv[6] = { nullptr, nullptr, job.in }; ID3D12Resource* uav[3] = { k.in[0].r.Get() }; p.Custom(list, i.pso[S_SUN_IN].Get(), "rayregen sun rays", w, h, srv, uav, 1 | (p.settings.sunNearest ? RRG_NEAREST : 0), Bits(kMetres), true);
         dl.header.type = FFX_API_DISPATCH_DESC_TYPE_DENOISER_DOMINANT_LIGHT; dl.signal.input = Input(k.in[0]); dl.signal.output = Output(k.out[0]); dl.direction = { -c.toSun[0], -c.toSun[1], -c.toSun[2] };
         const bool lit = c.sunColor[0] + c.sunColor[1] + c.sunColor[2] > 0; dl.emission = { lit ? c.sunColor[0] : 1, lit ? c.sunColor[1] : 1, lit ? c.sunColor[2] : 1 };
         dl.angularRadius = (std::max)(std::atan(c.sunTanRadius), 1e-4f); d.header.pNext = &dl.header;

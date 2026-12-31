@@ -49,6 +49,7 @@ public:
 
     // ---- the passes' signals ----
     bool joint = false;          // the indirect light's context takes the reflections too: TakeIndirect from Reflections::external, with Settings::giHold. (To be changed only with the GPU idle: FitsRendered)
+    ID3D12Resource* SunIn() const;   // for the tests: the sun's distances as they were handed over last
     bool FitsRendered(UINT width, UINT height) const;   // false: something was made for another rendered rectangle or another `joint`, and is made again by the next call: the GPU has to be done with older frames
     // Passes::outside
     bool Take(ID3D12GraphicsCommandList4* list, Passes& passes, const HandOver& job, const RayRegenTargets& targets);

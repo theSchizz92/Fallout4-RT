@@ -8,6 +8,8 @@
 // With RT_HAND in p_d (AMD's Ray Regeneration, rt_rayregen.h): one white-noise ray; a = the distance to what stopped it (65504: the
 // light arrives). A ray through glass or a thin thing is no half-way answer there: it passes with the probability of the share let
 // through (rgb: that tint at a luminance of 1), else that layer stopped it. The mean over frames is what the other paths give.
+// The distance is some occluder's, the first the search came upon (three times as fast on an RX 9070 XT as the nearest one's); where it matters,
+// between light and shadow, rt_rayregen_suite.hlsl looks up the nearest one. RT_HAND_NEAREST: the nearest at once, everywhere.
 #include "rt_common.hlsli"
 #include "rt_nrd_pack.hlsli"
 
@@ -31,15 +33,14 @@ void main(uint3 id : SV_DispatchThreadID)
     if (away && !(g_flags & RT_FLAG_BACKSUN)) { u_0[px] = float4(0, 0, 0, wantT ? 0 : 1); return; }
     float dist = length(pos - g_cameraPos);
     // off the surface along its normal (pulling toward the eye instead gave rings next to lamps: BASELINE_CHECKS R4)
-    const bool sheets = away && (g_flags & RT_FLAG_BACK_SHEETS), leaf = away && !sheets;
-    float3 from = pos + (sheets ? -n : n) * Bias(dist);
+    bool leaf; const float3 from = SunRayFrom(pos, n, dist, leaf);
     uint spp = hand ? 1u : max(g_shadowSpp, 1u); float3 sum = 0; float tNear = kRtNoOccluder;
     for (uint s = 0; s < spp; ++s) {
         uint k = g_frame * spp + s;
-        float3 dir = SunSample(float2(Rand(px, k, 0), Rand(px, k, 1)));
-        if (leaf) g_ownSheet = 2 * Bias(dist) / max(-dot(n, dir), 0.25);   // the sheet itself is met at half of this
+        const float3 dir = SunRayTo(px, k, n, dist, leaf);
         if (wantT) {
-            float t; float3 v = VisibilityT(from, dir, 0, g_shadowRayLength, t);
+            float t; float3 v;
+            if (hand && !(p_d & RT_HAND_NEAREST)) v = VisibilityT(from, dir, 0, g_shadowRayLength, t, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH); else v = VisibilityT(from, dir, 0, g_shadowRayLength, t);
             if (hand && t < kRtNoOccluder) { float l = Luma(v); if (Rand(px, k, 2) < l) { v /= l; t = kRtNoOccluder; } else { v = 0; t = min(t, 60000.0); } }
             sum += v; tNear = min(tNear, t);
         }

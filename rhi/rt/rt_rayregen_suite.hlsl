@@ -17,6 +17,7 @@
 #define RRG_ENV      0x200u   // the game's cube-map weights (target 29) are bound
 #define RRG_GGX      0x400u   // the GGX replacement's weights
 #define RRG_NOTHING  0x800u   // this signal was not traced this frame: hand over darkness (a context wants all its signals in every call)
+#define RRG_NEAREST  0x1000u  // the sun's distances are the nearest occluder's already (RT_HAND_NEAREST)
 static const float kAlbedoFloor = 1e-3;   // the lamps' highlights are divided by the specular albedo and multiplied by it afterwards
 static const float kFar = 65504.0;        // AMD's "met nothing": the largest half float
 static const float kSkyDepth = 2e5;       // the sky's depth: past the last one it filters (rt_rayregen.cpp linearDepthBounds), so behind everything. It was 0
@@ -93,33 +94,49 @@ bool Beside(uint2 q, out int2 at)
 
 // ---- the sun -------------------------------------------------------------------------------------------------------
 // t_a: rt_shadow.hlsl's trace with RT_HAND. u_0: how far off what stopped the ray is; 65504: nothing did; 0: the surface faces away
+// How wide a shadow's edge is follows from the nearest thing in the way, and the trace names any. Where the rays around all say the same the distance
+// does not matter; between light and shadow the same ray is traced once more, no further than to what it met, for the nearest.
+bool Arrived(int2 q) { return t_a.Load(int3(q, 0)).a >= 65000.0; }
 [numthreads(8, 8, 1)]
 void rayregen_sun_in(uint3 id : SV_DispatchThreadID)
 {
     uint2 q = id.xy, px; if (Outside(q, px)) return;
     int2 at = q; if (SkyAt(q)) Beside(q, at);
-    u_0[q] = Reach(t_a.Load(int3(at, 0)).a);
+    float t = t_a.Load(int3(at, 0)).a;
+    if (t > 1 && t < 65000.0 && !(p_a & RRG_NEAREST)) {
+        const int2 last = int2(g_size) - 1; bool between = false; float3 pos;
+        [loop] for (int k = 0; k < 24 && !between; ++k) { const int2 r = at + kAround[k & 7] * (k < 8 ? 1 : k < 16 ? 3 : 8); between = all(r >= 0) && all(r <= last) && Arrived(r); }
+        if (between && SurfaceAt(uint2(at), pos)) {
+            g_white = true; const float3 n = DecodeNormal(t_normal.Load(int3(at, 0))); const float dist = length(pos - g_cameraPos);   // (ShadingNormal, as the game runs the passes: RT_FLAG_GEO_NORMAL)
+            bool leaf; const float3 from = SunRayFrom(pos, n, dist, leaf), dir = SunRayTo(uint2(at), g_frame, n, dist, leaf);
+            float near; VisibilityT(from, dir, 0, min(t * 1.001 + 0.1, g_shadowRayLength), near); t = min(t, near);
+        }
+    }
+    u_0[q] = Reach(t);
 }
 // t_a: the trace again. t_b: the denoised share of the light. u_0: with the colour of the glass and leaves it came through (the
 // denoiser knows one number a pixel): the mean over the nine pixels around of the rays that arrived, whose luminance is 1.
-// Along an outline against the sky: where the rays of the same surface around the pixel all say the same, that is the answer, whatever the filter made of it.
+// Where the filter's answer is not the pixel's own ray's, but the rays of the same surface around it all say what that one says, theirs is the answer: it
+// returns outlines all but raw, or with the light of what lies behind them, and those flicker. (In a soft shadow's edge 25 rays are next to never of one mind;
+// there the filter's answer is kept within what their share allows.)
+static const int2 kNear[24] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1), int2(-1, -1), int2(1, -1), int2(-1, 1), int2(1, 1), int2(-2, 0), int2(2, 0), int2(0, -2), int2(0, 2),
+    int2(-2, -1), int2(-2, 1), int2(2, -1), int2(2, 1), int2(-1, -2), int2(1, -2), int2(-1, 2), int2(1, 2), int2(-2, -2), int2(2, -2), int2(-2, 2), int2(2, 2) };
 [numthreads(8, 8, 1)]
 void rayregen_sun_out(uint3 id : SV_DispatchThreadID)
 {
     uint2 q = id.xy, px; if (Outside(q, px)) return;
     float v = t_b.Load(int3(q, 0)).r; v = v >= 0 ? min(v, 1) : 0;   // (NaN: 0)
-    float4 tint = 0; const int2 last = int2(g_size) - 1; float3 pos, p;
-    if (SurfaceAt(px, pos)) {
-        bool edge = false; [loop] for (int e = 0; e < 16 && !edge; ++e) edge = SkyAt(clamp(int2(q) + kAround[e & 7] * (e < 8 ? 1 : 2), 0, last));
-        if (edge) {
-            const float3 n = DecodeNormal(t_normal.Load(int3(px, 0))); const float near = 0.02 * length(pos - g_cameraPos); float lit = 0, all_ = 0;
-            [loop] for (int k = 0; k < 25; ++k) {
-                const int2 r = int2(q) + int2(k % 5, k / 5) - 2; if (any(r < 0) || any(r > last) || !SurfaceAt(r, p)) continue;
-                if (abs(dot(p - pos, n)) > near || dot(DecodeNormal(t_normal.Load(int3(r, 0))), n) < 0.8) continue;
-                lit += t_a.Load(int3(r, 0)).a >= 65000.0; all_ += 1;
-            }
-            if (all_ >= 3 && (lit == 0 || lit == all_)) v = lit > 0 ? 1 : 0;
+    float4 tint = 0; const int2 last = int2(g_size) - 1; float3 pos, p; const bool lit = Arrived(q); const float says = lit ? 1 : 0, off = abs(v - says);
+    if (off > 0.1 && SurfaceAt(px, pos)) {
+        const float3 n = DecodeNormal(t_normal.Load(int3(px, 0))); const float near = 0.02 * length(pos - g_cameraPos); float same = 1, against = 0;
+        for (int k = 0; k < 24; ++k) {
+            const int2 r = int2(q) + kNear[k]; if (any(r < 0) || any(r > last) || !SurfaceAt(uint2(r), p)) continue;
+            if (abs(dot(p - pos, n)) > near || dot(DecodeNormal(t_normal.Load(int3(r, 0))), n) < 0.8) continue;
+            if (Arrived(r) == lit) same += 1; else against += 1;
         }
+        const float all_ = same + against, share = (lit ? same : against) / all_, band = 0.1 + 2.5 * sqrt(share * (1 - share) / all_);
+        if (against > 0) v = clamp(v, share - band, share + band);
+        else if (same >= 3) v = lerp(v, says, smoothstep(0.1, 0.3, off) * saturate(0.25 * (same - 1)));
     }
     if (v > 0) for (int k = 0; k < 9; ++k) { float4 s = t_a.Load(int3(clamp(int2(q) + int2(k % 3, k / 3) - 1, 0, last), 0)); if (s.a >= 65000.0) tint += float4(s.rgb, 1); }
     u_0[q] = float4(tint.w > 0 ? v * tint.rgb / max(Luma(tint.rgb), 1e-4) : v.xxx, 1);

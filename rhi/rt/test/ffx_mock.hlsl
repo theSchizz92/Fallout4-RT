@@ -20,6 +20,7 @@ cbuffer Cb : register(b0)
 cbuffer Pass : register(b1) { uint p_slot, p_visibility, p_step, p_hasDiffuse, p_hasSpecular, p_encoded, p_drift, p_frame; }
 #define p_blotch p_step   // (finish)
 #define p_edge p_hasDiffuse   // (finish)
+#define p_spark p_hasSpecular   // (finish)
 Texture2D<float4> t_depth : register(t0); Texture2D<float4> t_motion : register(t1); Texture2D<float4> t_normals : register(t2);
 Texture2D<float4> t_a : register(t3); Texture2D<float4> t_b : register(t4); Texture2D<float4> t_c : register(t5);
 RWTexture2D<float4> u_0 : register(u0); RWByteAddressBuffer u_stats : register(u1);
@@ -120,7 +121,12 @@ void finish(uint3 id : SV_DispatchThreadID)
     float4 raw = t_b.Load(int3(q, 0)); float3 c = t_a.Load(int3(q, 0)).rgb; const bool in_ = InBounds(t_depth.Load(int3(q, 0)).r);
     // FFX_MOCK_EDGE: outlines against what lies outside the bounds come back raw, as an RX 9070 XT showed them. 1: where that lies in front of them; 2: always
     if (p_edge && in_) for (int e = 0; e < 9; ++e) { const int2 r = clamp(int2(q) + int2(e % 3, e / 3) - 1, 0, int2(g_size) - 1); const float zr = abs(t_depth.Load(int3(r, 0)).r);
-        if (!InBounds(zr) && (p_edge > 1 || zr < g_bounds.x)) { c = p_visibility ? Sight(raw.r).xxx : raw.rgb; break; } }
+        if (!InBounds(zr) && (p_edge > 1 || zr < g_bounds.x)) { c = p_visibility ? Sight(raw.r).xxx : raw.rgb; break; }
+        // 3: before another surface too (the depth jumps by over 3 %): the sun's with that one's light in it, radiance raw; and the picture's last column raw
+        const float z0 = abs(t_depth.Load(int3(q, 0)).r); if (p_edge > 2 && InBounds(zr) && abs(zr - z0) > 0.03 * min(zr, z0)) { c = p_visibility ? Sight(t_b.Load(int3(r, 0)).r).xxx : raw.rgb; break; } }
+    if (p_edge > 2 && in_ && q.x + 1 == g_size.x) c = p_visibility ? Sight(raw.r).xxx : raw.rgb;
+    // FFX_MOCK_SPARK, the share of the pixels: single rays brighter than their surroundings come through as they are, anywhere
+    if (p_spark && in_ && !p_visibility) { uint s = q.x * 0x9E3779B1u ^ q.y * 0x85EBCA77u ^ p_frame * 0xC2B2AE3Du; s = (s ^ s >> 15) * 0x2C1B3C6Du; s = (s ^ s >> 12) * 0x297A2D39u; s ^= s >> 15; if ((s & 0xffff) / 65536.0 < asfloat(p_spark) && dot(raw.rgb, 1) > 1.5 * dot(c, 1)) c = raw.rgb; }
     if (p_drift) c *= 1 - asfloat(p_drift) * (0.5 + 0.5 * sin(p_frame * (6.2832 / 90) + 5 * q.x / g_size.x + 3 * q.y / g_size.y));
     if (p_blotch) {   // blotches of six pixels that come and go within six frames
         const float3 p = float3(q / 6.0, p_frame / 6.0), i = floor(p), w = smoothstep(0, 1, p - i); float n = 0;
