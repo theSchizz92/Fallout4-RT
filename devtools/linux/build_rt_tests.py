@@ -23,7 +23,7 @@ batch(list(seen.values()), 'shaders')
 CF = CL + ['/I' + OUT, *INC]
 progs = {'rt_test': [TEST + '/rt_test.cpp', RT + '/rt_passes.cpp', RT + '/rt_restir_gi.cpp', RT + '/rt_cache.cpp', RT + '/rt_nrd.cpp'],
          'lights_test': [TEST + '/lights_test.cpp', RT + '/rt_passes.cpp', RT + '/rt_nrd.cpp'],
-         'refl_test': [TEST + '/refl_test.cpp', RT + '/rt_reflect.cpp', RT + '/rt_passes.cpp', RT + '/rt_nrd.cpp']}
+         'refl_test': [TEST + '/refl_test.cpp', RT + '/rt_reflect.cpp', RT + '/rt_rayregen.cpp', RT + '/rt_passes.cpp', RT + '/rt_nrd.cpp']}
 obj = lambda s: f'{OUT}/{os.path.basename(s)[:-4]}.obj'
 batch([CF + ['/Fo' + obj(s), '--', s] for s in sorted({s for v in progs.values() for s in v})], 'C++')
 batch([['lld-link', '/nologo', '/subsystem:console', f'/out:{OUT}/{n}.exe', *map(obj, s), *LIBPATHS, 'd3d12.lib', 'dxgi.lib', 'dxguid.lib', 'd3dcompiler.lib'] for n, s in progs.items()], 'link')

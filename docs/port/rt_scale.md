@@ -101,7 +101,7 @@ amounts every frame only blurs it.
 | `F4RHI_RTGEONORMAL` | 1 | 0: the denoiser tests the bump-mapped G-buffer normal, as before (finding 1 comes back) |
 | `F4RHI_RTRESCUE` | 1 | 0: no 3x3 history search (finding 2 comes back) |
 | `F4RHI_RTJITTEREXACT` | 0 | 1: history fetched at the jittered position (measured worse) |
-| `F4RHI_RTSKIPFLAT` | 0 | 1: the shadow filter passes fully lit and fully dark pixels through. Same picture in the test (all differences under 0.0005), shadow denoise 2.3 times cheaper there. Off because how much of a game frame is "flat" after accumulation is not known |
+| `F4RHI_RTSKIPFLAT` | 1 | 1: the shadow filter passes fully lit and fully dark pixels through. Same picture in the test (all differences under 0.0005), shadow denoise 2.3 times cheaper there. On since it was measured in the game on an RX 7800 XT: with the shared reads in `temporal`, 0.46 ms instead of 1.55 |
 | `F4RHI_LISTWAIT` | 0 | 1: wait for the GPU before each of our lists, as before |
 | `F4RHI_GPUTIME` | 1 | 0: no timestamp queries, no "gpu time:" line |
 
@@ -158,7 +158,7 @@ was not touched here.
    frame time. To be measured in the game.
 2. **Done: work sized to the rendered rectangle** (2.25 times less at quality).
 3. **Done: cheaper filter** (shadows 2.35 -> about 1.7 ms at 4K, same picture).
-4. **Behind a switch: `F4RHI_RTSKIPFLAT=1`** (shadow denoise another 2.3 times). Turn on once seen clean in the game.
+4. **Behind a switch: `F4RHI_RTSKIPFLAT=1`** (shadow denoise another 2.3 times). On by default now.
 5. **Not done, needs the game's numbers first** (the "gpu time:" line now gives them): the traces. In the game the
    scene has thousands of instances and cut-out any-hit work; in that session's log the passes' CPU time alone was
    2.4 ms. Candidates, to be chosen by what the line shows: shadow rays shortened/culled for pixels facing away;

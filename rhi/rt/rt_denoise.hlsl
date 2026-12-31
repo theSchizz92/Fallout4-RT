@@ -33,20 +33,30 @@ uint2 PassSize() { return (uint2(g_size) + p_a - 1) / p_a; }
 float3 PosAt(int2 q, float dist) { return g_cameraPos + ViewDir(float2(q * p_a) + 0.5) * dist; }
 float3 Signal(int2 q) { float4 v = t_a.Load(int3(q, 0)); return (p_d & 16) ? v.aaa : v.rgb; }
 
+// A group's 8 x 8 pixels and the two around them, read once for the group instead of 25 times a pixel.
+groupshared float4 s_near[144];   // rgb signal, a: 1 where there is a surface
+groupshared float4 s_nearGeo[144];   // t_geo there (filled for p_d bit 5 only: nothing else asks)
 [numthreads(8, 8, 1)]
-void temporal(uint3 id : SV_DispatchThreadID)
+void temporal(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
 {
-    int2 px = id.xy; int2 size = PassSize(); if (px.x >= size.x || px.y >= size.y) return;
+    const int2 px = id.xy, size = PassSize(), corner = int2(group.xy * 8) - 2;
+    for (uint t = thread; t < 144; t += 64) {
+        const int2 q = corner + int2(t % 12, t / 12); float4 v = 0, gv = 0;
+        if (all(q >= 0) && all(q < size)) { gv = t_geo.Load(int3(q, 0)); if (gv.w > 0) v = float4(Signal(q), 1); }
+        s_near[t] = v; if (p_d & 32) s_nearGeo[t] = gv;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (px.x >= size.x || px.y >= size.y) return;
+    const uint at = (thread / 8 + 2) * 12 + thread % 8 + 2;
     float4 geo = t_geo.Load(int3(px, 0)); float3 raw = Signal(px);
     if (geo.w <= 0) { u_0[px] = float4(raw, 0); u_1[px] = 0; u_2[px] = float4(raw, 0); return; }
 
     // this frame's neighbourhood: mean and spread, of the colour (for the clamp) and of the luma (variance while the history is short)
     float3 m1 = 0, m2 = 0; float n = 0, alike = 0;   // alike: at the pixel's distance and facing the same way (the pixel itself counts)
     for (int y = -2; y <= 2; ++y) for (int x = -2; x <= 2; ++x) {
-        int2 q = px + int2(x, y); if (any(q < 0) || any(q >= size)) continue;
-        float4 gq = t_geo.Load(int3(q, 0)); if (gq.w <= 0) continue;
-        if (abs(gq.w - geo.w) < 0.06 * geo.w && dot(gq.xyz, geo.xyz) > 0.85) alike += 1;
-        float3 c = Signal(q); m1 += c; m2 += c * c; n += 1;
+        const uint k = at + y * 12 + x; const float4 v = s_near[k]; if (v.a <= 0) continue;
+        if (p_d & 32) { const float4 gq = s_nearGeo[k]; if (abs(gq.w - geo.w) < 0.06 * geo.w && dot(gq.xyz, geo.xyz) > 0.85) alike += 1; }
+        m1 += v.rgb; m2 += v.rgb * v.rgb; n += 1;
     }
     const bool scatter = (p_d & 32) && alike < 0.5 * n;   // (beside a straight edge it is 15 of 25)
     m1 /= n; m2 /= n; float3 sd = sqrt(max(0, m2 - m1 * m1));

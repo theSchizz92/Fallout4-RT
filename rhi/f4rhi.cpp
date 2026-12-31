@@ -5312,7 +5312,7 @@ static bool TracePass(ID3D11Texture2D* depth, const RayViewArgs& ray, ID3D12Pipe
 //                     every frame at a pixel and the history was thrown away all over rough surfaces: rt_scale.md)
 //   F4RHI_RTRESCUE    0: no 3x3 search for history when the reprojected taps fail (default 1)
 //   F4RHI_RTJITTEREXACT 1: history fetched where the point was drawn last frame (default 0; measured worse: rt_scale.md)
-//   F4RHI_RTSKIPFLAT  1: the shadow filter passes fully lit and fully dark pixels through (default 0; rt_scale.md)
+//   F4RHI_RTSKIPFLAT  0: the shadow filter works on fully lit and fully dark pixels too (default 1: they pass through; rt_scale.md)
 //   F4RHI_GI_BOUNCES  1 (default): one bounce and what last frame's picture adds; 2: a radiance cache holding one bounce;
 //                     3 and more, or "all": the cache holds every bounce (docs/port/rt_bounces.md). Both indirect passes.
 //   F4RHI_GI_CACHE    1: the cache only at hits the screen has no answer for; 2: at every hit (default when
@@ -5922,7 +5922,7 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
                 rn.thinDebug = EnvIs("F4RHI_RTTRANSMIT_DEBUG", "1"); rn.backSun = true;
                 Log("rt passes: light through thin things: mode %d (1 foliage, 2 and two-sided sheets with back-light power), %.2f of the light a layer, at most %.0f layers, tint %.2f%s", RtTransmit(), RtTransmitStrength(), rn.thinLayers, rn.thinTint, rn.thinDebug ? ", shown magenta" : "");
             }
-            rn.geoNormal = !EnvIs("F4RHI_RTGEONORMAL", "0"); rn.rescue = !EnvIs("F4RHI_RTRESCUE", "0"); rn.jitterExact = EnvIs("F4RHI_RTJITTEREXACT", "1"); rn.passes.settings.atrousSkipFlat = EnvIs("F4RHI_RTSKIPFLAT", "1");
+            rn.geoNormal = !EnvIs("F4RHI_RTGEONORMAL", "0"); rn.rescue = !EnvIs("F4RHI_RTRESCUE", "0"); rn.jitterExact = EnvIs("F4RHI_RTJITTEREXACT", "1"); rn.passes.settings.atrousSkipFlat = !EnvIs("F4RHI_RTSKIPFLAT", "0");
             // GPU time: prep, nrd guides, shadow trace, shadow denoise (temporal + atrous) or shadow denoise (nrd) (SIGMA and the two passes around it), gi trace, gi denoise or gi denoise (nrd), gi upsample: the same names whichever denoiser runs (docs/port/integration_w3.md)
             rn.passes.mark = [](ID3D12GraphicsCommandList4* l, const char* name) { Crumb(l, name); /* hitch-s1d */ g_gpuTime.Mark(l, !strcmp(name, "shadow trace") || !strcmp(name, "gi trace") || !strcmp(name, "prep") || !strcmp(name, "gi upsample") || !strcmp(name, "gi feedback") ? name : !strncmp(name, "nrd guides", 10) ? "nrd guides" : !strncmp(name, "shadow nrd", 10) ? "shadow denoise (nrd)" : !strncmp(name, "gi nrd", 6) ? "gi denoise (nrd)" : !strncmp(name, "gi cache", 8) ? "gi cache" : !strncmp(name, "shadow", 6) ? "shadow denoise" : !strncmp(name, "gi", 2) ? "gi denoise" : !strncmp(name, "lights", 6) && (strstr(name, "temporal") || strstr(name, "atrous") || strstr(name, "down")) ? "lights denoise" : name); };   // (the others of the lamps: "lights trace", "lights accumulate", "lights resolve")
         }

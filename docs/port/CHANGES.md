@@ -1985,7 +1985,7 @@ are missing from it.
 | `F4RHI_RTBIASMAX` | float | 16 (64 with LOD casters) | — (64 in effect) | — | Cap on the ray start offset |
 | `F4RHI_RTDENOISE` | 0 / `nrd` | own denoiser | — | — | Denoiser off, or NRD |
 | `F4RHI_NRDJITTER`, `F4RHI_NRDNORMAL` | sign; 0..3 | -1, 2 | — | — | NRD input conventions |
-| `F4RHI_RTGEONORMAL`, `F4RHI_RTRESCUE`, `F4RHI_RTJITTEREXACT`, `F4RHI_RTSKIPFLAT` | 0 / 1 | 1, 1, 0, 0 | — | — | Denoiser edge tests and history fetch |
+| `F4RHI_RTGEONORMAL`, `F4RHI_RTRESCUE`, `F4RHI_RTJITTEREXACT`, `F4RHI_RTSKIPFLAT` | 0 / 1 | 1, 1, 0, 1 | — | — | Denoiser edge tests and history fetch |
 
 #### Sun shadows, god rays, contact shadows
 
