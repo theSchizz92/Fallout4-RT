@@ -62,6 +62,7 @@ static const Place kPlaces[] = {
     { "F4RHI_FPSCAP",             4, "Frame rate", "", "Free." },
     { "F4RHI_REFLEX",             4, "Frame rate", "", "Free." },
     { "F4RHI_COUNTER",            4, "Frame rate", "", "No measurable cost." },
+    { "F4RHI_DOORPRELOAD",        4, "Loading", "", "Free in play; shortens cold door loads by 23 to 31 %." },
     { "F4RHI_FOV_FIRST",          5, "Field of view", "", "Not measured." },
     { "F4RHI_FOV_THIRD",          5, "Field of view", "", "Not measured." },
     { "F4RHI_FOV_HANDS",          5, "Field of view", "", "Not measured." },

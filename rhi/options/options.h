@@ -76,7 +76,7 @@ inline const PlayValue* PlayOptions(int* count)
         { "F4RHI_LIGHTSHADOWS", "1" }, { "F4RHI_LIGHTFILL", "2" }, { "F4RHI_LIGHTFILL_SCALE", "0.5" }, { "F4RHI_LIGHTSHADOWS_SHADE", "40" }, { "F4RHI_CHARLIGHT", "0" },
         { "F4RHI_PIPBOYLIGHT_MODE", "1" },   // the player's own light casts shadows; the Display row offers Game's own / Shadows / Flashlight
         { "F4RHI_REFLEX", "1" }, { "F4RHI_FRESH", "3" }, { "F4RHI_WAVES", "1" }, { "F4RHI_FOG_BRIGHT", "0.6" }, { "F4RHI_FOG_FAR", "0.04" }, { "F4RHI_AIR", "0.25" }, { "F4RHI_AIR_WARM", "0.5" },
-        { "F4RHI_SMOOTH", "1" }, { "F4RHI_RELEASEMS", "1" }, { "F4RHI_PLACED", "2" }, { "F4RHI_LOADHOLD", "5" },
+        { "F4RHI_SMOOTH", "1" }, { "F4RHI_RELEASEMS", "1" }, { "F4RHI_PLACED", "2" }, { "F4RHI_LOADHOLD", "5" }, { "F4RHI_RAM_PROFILE", "auto" }, { "F4RHI_EXTCACHE", "1" }, { "F4RHI_DOORPRELOAD", "1" },
         { "F4RHI_LOADSCALE", "1" }, { "F4RHI_PIPBOYSCALE", "1" }, { "F4RHI_POSTSCALE", "1" }, { "F4RHI_FLARESCALE", "1" },
     };
     *count = (int)(sizeof k / sizeof k[0]); return k;
@@ -106,6 +106,7 @@ inline const PlayValue* PlaySwitches(int* count)
         { "F4RHI_SPRINTCAM", "1" },            // the first-person camera stays smooth above 500 units a second (rhi\camera\bumps.inl)
         { "F4RHI_DOORSTEP", "1" },             // the first-person camera does not leap on the sill of a sliding door (rhi\camera\doorstep.inl)
         { "F4RHI_STUCKFIX", "1" }, { "F4RHI_TWICEFIX", "1" }, { "F4RHI_TPOSEFIX", "1" }, { "F4RHI_WALKFIX", "1" }, { "F4RHI_RELOADFIX", "1" }, { "F4RHI_LANDFIX", "1" },   // animation faults of the original game (rhi\gamefix)
+        { "F4RHI_FASTLOAD", "1" }, { "F4RHI_GAME_LOADPOLL", "1" }, { "F4RHI_GAME_TEXSWAPS", "256" }, { "F4RHI_LOAD", "1" }, { "F4RHI_LOADHOLD_BLACK", "0.15" }, { "F4RHI_BA2_THREADS", "6" },   // Phase 1 & 2 fast transitions (rhi\hitch\fast_transition.inl, ba2_ahead.inl)
     };
     *count = (int)(sizeof k / sizeof k[0]); return k;
 }
@@ -130,6 +131,7 @@ inline const MenuPlace* MenuOrder(int* count)
         { "F4RHI_METAL", "" }, { "F4RHI_RTREFLECT", "" }, { "F4RHI_RTREFLECT_RAYS", "F4RHI_RTREFLECT" }, { "F4RHI_FOG_FAR", "" }, { "F4RHI_FOG_BRIGHT", "" }, { "F4RHI_WAVES", "" }, { "F4RHI_GRASS_FAR", "" }, { "F4RHI_CONTACTSHADOWS", "" },
         { "F4RHI_FAR_COLOUR", "" }, { "F4RHI_HDR", "" }, { "F4RHI_HDR_BRIGHTNESS", "F4RHI_HDR" }, { "F4RHI_HDR_COLOUR", "F4RHI_HDR" },
         { "F4RHI_PIPBOYSCALE", "" }, { "F4RHI_POSTSCALE", "" }, { "F4RHI_FLARESCALE", "" }, { "F4RHI_LOADSCALE", "" },   // repairs under a render scale: on in play, seldom touched
+        { "F4RHI_DOORPRELOAD", "" },
     };
     *count = (int)(sizeof k / sizeof k[0]); return k;
 }
@@ -189,6 +191,9 @@ struct Table
         F4OPT("F4RHI_RELEASEMS", "Release budget (ms a frame)", "Smoothness", SLIDER, RESTART, 0, 20, 0.5, "", "", "0", "Freed resources are released a little each frame."),
         F4OPT("F4RHI_PLACED", "Pooled video memory", "Smoothness", CHOICE, RESTART, 0, 0, 0, "0|1|2", "Off|First form|Pool", "0", "Textures and buffers placed in shared heaps."),
         F4OPT("F4RHI_LOADHOLD", "Hold after loading (seconds)", "Smoothness", SLIDER, RESTART, 0, 30, 1, "", "", "0", "The loading screen stays until the scene's work has caught up, at most this long."),
+        F4OPT("F4RHI_RAM_PROFILE", "System memory profile", "Smoothness", CHOICE, RESTART, 0, 0, 0, "auto|16|32", "Automatic|16 GB RAM|32 GB+ RAM", "auto", "Memory budget used for keeping outdoor cells, archive buffers and ray-tracing structures cached across door transitions. Automatic selects 32 GB+ when at least 24 GB of physical RAM is installed."),
+        F4OPT("F4RHI_EXTCACHE", "Keep outdoor world across doors", "Smoothness", TOGGLE, RESTART, 0, 1, 1, "", "", "0", "Keeps the 5x5 outdoor cell grid, precombines and ray-tracing structures ready in RAM while inside buildings, guarded by the system memory profile."),
+        F4OPT("F4RHI_DOORPRELOAD", "Preload nearby doors", "Smoothness", TOGGLE, LIVE, 0, 1, 1, "", "", "0", "Quietly preloads the cell behind a nearby door before you open it, guarded by the system memory profile."),
         F4OPT("F4RHI_WAVES", "Water waves", "Water and fog", TOGGLE, LIVE, 0, 1, 1, "", "", "0", "Waves on outdoor water that run in from the sea, and algae that floats on them. Needs the shader package with the water shaders."),
         F4OPT("F4RHI_FOG_BRIGHT", "Fog brightness", "Water and fog", SLIDER, LIVE, 0.3, 1, 0.05, "", "", "1", "Brightness of the outdoor distance fog. 1 is the game's own."),
         F4OPT("F4RHI_FOG_FAR", "Fog amount", "Water and fog", SLIDER, LIVE, 0.04, 1, 0.04, "", "", "1", "How thick the outdoor distance fog is. 1 is the game's own."),

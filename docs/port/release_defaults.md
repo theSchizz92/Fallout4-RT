@@ -63,6 +63,11 @@ what a normal start gets.
 | `F4RHI_DOORSTEP` | 0 | 1 | `rhi\camera\doorstep.inl` `Tick` |
 | `F4RHI_SPRINTCAM` | 0 | 1 | `rhi\camera\bumps.inl` `Tick` |
 | `F4RHI_STUCKFIX`, `_WALKFIX`, `_RELOADFIX`, `_TPOSEFIX`, `_LANDFIX`, `_TWICEFIX` | 0 | 1 | `rhi\gamefix`, `Tick` of each file |
+| `F4RHI_FASTLOAD` | 0 | 1 | `rhi\hitch\fast_transition.inl` |
+| `F4RHI_GAME_LOADPOLL`, `_TEXSWAPS` | 0 / 32 | 1 / 256 | `rhi\hitch\game_load.inl` |
+| `F4RHI_LOAD` | 0 | 1 | `rhi\f4rhi.cpp` (loading screen `PresentBarrier` bypass) |
+| `F4RHI_LOADHOLD_BLACK` | 1.5 | 0.15 | `rhi\hitch\fast_transition.inl` (`fMinSecondsForLoadFadeIn`) |
+| `F4RHI_BA2_THREADS` | 0 | 6 | `rhi\hitch\ba2_ahead.inl` (`fast_inflate` worker pool for BA2 & `.csg`) |
 
 Not in the list on purpose:
 
@@ -125,6 +130,9 @@ All read through `f4opt::Env` (directly or by `EnvIs`).
 | `F4RHI_RELEASEMS` | 0 | 1 |
 | `F4RHI_PLACED` | 0 | 2 |
 | `F4RHI_LOADHOLD` | 0 | 5 |
+| `F4RHI_RAM_PROFILE` | `auto` | `auto` (`16` or `32` by installed RAM; >= 24 GB selects `32`) |
+| `F4RHI_EXTCACHE` | 0 | 1 |
+| `F4RHI_DOORPRELOAD` | 0 | 1 (menu: "Preload nearby doors", live) |
 | `F4RHI_LOADSCALE`, `F4RHI_PIPBOYSCALE`, `F4RHI_POSTSCALE`, `F4RHI_FLARESCALE` | 0 | 1 |
 | `F4RHI_COUNTER` | 0 | 0; 1 for a start in Fallout Classic (menu: "Frame counter") |
 
@@ -138,14 +146,14 @@ sliders.
 Also off and in neither list: `F4RHI_DLSS_RR_FIREFLY`, `F4RHI_DLSS_RR_KNEE`, `F4RHI_DLSS_RR_DUMP`,
 `F4RHI_RTREFLECT_STEADY`, `F4RHI_RTREFLECT_SOFTGATE`.
 
-`PlayOptions` has 34 entries and `PlaySwitches` 23 (the store's `seeded` array holds 32).
+`PlayOptions` has 40 entries and `PlaySwitches` 38 (the store's `seeded` array holds 64).
 
 On without being in either list, because the code's own default is on: `F4RHI_SCENEEARLY`, `F4RHI_SCENEDEFER`, `F4RHI_FEEDLATE`, `F4RHI_SCENEHOLD`,
 `F4RHI_SKINFEED`, `F4RHI_GODRAYS_JITTER`, `F4RHI_GODRAYS_KEEP` (16), `F4RHI_GODRAYS_LONE`, `F4RHI_GODRAYS_EDGES`, `F4RHI_DITHER`, `F4RHI_READMS` (1),
 `F4RHI_UPSCALER` (`dlss`), `F4RHI_OPTIONS_WINDOW` (since 1.3). Each is set to 0 (the upscaler: to another name) to change it.
 
-The table has 63 rows. 43 of them stand in the options window, on the pages that `rhi\options\options_window.inl` lists; with
-`F4RHI_OPTIONS_WINDOW=0`, an environment variable, the same 43 are rows of the game's Settings > Display, in the order of `f4opt::MenuOrder`. Five more, for
+The table has 75 rows. 53 of them stand in the options window, on the pages that `rhi\options\options_window.inl` lists; with
+`F4RHI_OPTIONS_WINDOW=0`, an environment variable, the same 53 are rows of the game's Settings > Display, in the order of `f4opt::MenuOrder`. Five more, for
 Fallout Classic, are rows of Settings > Gameplay. The others have no row and are lines of `f4rhi.ini`. The row "Ray-traced ambient occlusion" is `F4RHI_AO`;
 "Contact shadows" is `F4RHI_CONTACTSHADOWS`. The third value of `F4RHI_GGX` (2, a comparison mode for development) can only be set by hand.
 

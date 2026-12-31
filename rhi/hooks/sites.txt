@@ -132,3 +132,34 @@ mid   LampsEnd            0x142855cce lights
 
 # the draw commands (patches_draw.inl)
 mid   DrawCommands        0x141d13ba7 packets
+
+# fast transitions (Phase 1)
+wrap  LoadInterior        0x1400f7d50 fastload
+wrap  LeaveInterior       0x1400f8250 fastload
+wrap  ShowLoadingMenu     0x1400fb180 fastload
+wrap  HideLoadingMenu     0x1400fb360 fastload
+call  PurgeTexLoadInt1    0x1400f7dfa fastload
+call  PurgeTexLoadInt2    0x1400f814c fastload
+call  PurgeTexLoadInt3    0x1400f8204 fastload
+call  PurgeTexLeaveInt    0x1400f871a fastload
+call  PurgeTexAreaShift   0x1400f61a5 fastload
+
+# BA2 & CSG fast decompression (Phase 2)
+wrap  Ba2ReaderDtor       0x141b70490 ba2fast
+wrap  Ba2ReaderOpen       0x141b70630 ba2fast
+wrap  Ba2ReaderRead       0x141b707a0 ba2fast
+wrap  Ba2ReaderSeek       0x141b70840 ba2fast
+wrap  Ba2ReaderPrefetch   0x141b70900 ba2fast
+wrap  Ba2ReaderClose      0x141b70940 ba2fast
+call  CsgInflate          0x141c8a62f ba2fast
+
+# exterior cell cache (Phase 3)
+wrap  CellDetach          0x1403bfe60 extcache
+mid   DetachRefKeep3D     0x1403c3f79 extcache
+wrap  DetachCombinedArt   0x1403b42e0 extcache
+wrap  UnloadCell          0x140113b30 extcache
+wrap  PurgeBufferedCells  0x1400f70a0 extcache
+wrap  SetWorldSpace       0x1400f7a90 extcache
+
+# predictive door pre-streaming (Phase 4)
+call  PreloadLinkedAreas  0x140e9df4e doorpreload
