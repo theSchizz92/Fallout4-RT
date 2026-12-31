@@ -5350,6 +5350,7 @@ struct RtNext {
     rtnrd::Denoiser nrd; bool nrdLost = false; UINT nrdW = 0, nrdH = 0;   // F4RHI_RTDENOISE=nrd; nrdW, nrdH: the rendered rectangle NRD's textures were made for (0: NRD is not running)
     rtp::RadianceCache cache; bool useCache = false, cacheSaid = false, indoorCache = false; float cacheAmb = 1, cacheLook = 1; UINT64 cacheSpace = 0;   // F4RHI_GI_BOUNCES / F4RHI_GI_CACHE: the further bounces from a world-space cache, for both indirect passes
     rtp::RestirGi restir; bool useRestir = false;   // F4RHI_GI=restir: the indirect light comes from restir.Render instead of passes.Gi
+    bool sunDark = false;   // the sun gives no light this frame: its shadows are not traced
     ComPtr<ID3D11Texture2D> mask11, gi11; ComPtr<ID3D12Resource> mask12, gi12; ComPtr<ID3D11ShaderResourceView> maskSrv, giSrv;
     ComPtr<ID3D11PixelShader> psMask, psAddGi;
     UINT64 ranAt = 0, okAt = 0; int result = 0; UINT frame = 0;
@@ -5776,6 +5777,10 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
     if (!reading || !ReadCameraMore(pick.picked, &more)) return 0;
     const bool haveSun = ReadSun(ray.toSun), haveLight = ReadSunAndAmbient(&lr);
     if (!haveSun) want &= ~1;
+    // A sun that gives no light at all (most interiors): the mask would be multiplied into light that is black. Nothing is traced for it (RtNextSunMask then says "done").
+    { const bool dark = haveSun && haveLight && !(lr.sun[0] > 0 || lr.sun[1] > 0 || lr.sun[2] > 0) && !EnvIs("F4RHI_RTSUNSKIP", "0"); static UINT64 n = 0;
+      if (dark != rn.sunDark || n++ % 1200 == 100) Log("rt passes: sun colour %.5f %.5f %.5f, interior %d: %s", lr.sun[0], lr.sun[1], lr.sun[2], (int)lr.interior, dark ? "no sun shadows traced" : "sun shadows traced");
+      rn.sunDark = dark; if (dark) want &= ~1; }
     if (!haveLight) want &= ~(2 | 16);
     if (!want && !lamps) return 0;
     memcpy(ray.posAdjust, cam.posAdjust, sizeof ray.posAdjust); memcpy(g_cameraPos, cam.posAdjust, sizeof g_cameraPos);
@@ -6104,7 +6109,8 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
 // The soft mask multiplied into the game's light targets (what DepthViewDraw does with the one-ray mask). 1 when done.
 static int RtNextSunMask(const game::RendererData* rd, const UINT* rtIds, const UINT* dsIds, const ApplyTargets& t)
 {
-    if (!(RtNextRun(rd, rtIds, dsIds) & 1)) return 0;
+    const int ran = RtNextRun(rd, rtIds, dsIds); if (rn.sunDark && rn.okAt == g_presentIndex + 1) return 1;
+    if (!(ran & 1)) return 0;
     ID3D11DeviceContext* c = dv.deferred.Get(); D3D11_VIEWPORT v = { 0, 0, (float)dv.width, (float)dv.height, 0, 1 };
     ID3D11ShaderResourceView* sr = rn.maskSrv.Get(); const float factor[4] = { 1, 1, 1, 1 };
     c->OMSetRenderTargets((UINT)t.count, t.rtv, nullptr); c->OMSetBlendState(dv.multiply11.Get(), factor, ~0u);
