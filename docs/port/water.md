@@ -90,6 +90,8 @@ thick as the weather makes it, and darker than the sky behind it, so that hills 
 `F4RHI_FOG_FAR` moves the far end out (thinner fog). Both are live: the rows "Fog brightness" and "Fog amount" on the options window's page "Air and water".
 The bright haze round a low sun is not part of these colours and stays.
 
+Both are for the outdoors. Indoors the fog is thick as the game has it, and lit by the light that reaches it: `F4RHI_FOGLIGHT`, [`rt_fog.md`](rt_fog.md).
+
 ## Ground fog (`F4RHI_AIR`, 0.25 in the play configuration; row "Ground fog", 0 to 3)
 
 A second, separate fog that lies near the ground, drifts, and is lit by the sun only where the sun reaches it. The distance fog

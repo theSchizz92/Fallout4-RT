@@ -40,6 +40,7 @@ cbuffer RtCb : register(b0)
     float  g_lsSpatialRadius; uint g_lsMaxM;       float g_lsSnap;      float g_lsBodySize;
     float  g_pad1;          float g_contactLen; float g_contactReach; float g_pad2;   // g_pad1: free (rt_test.hlsl: its stand-in bump amount). RT_FLAG_CONTACT: the march's length in units (0: 1.25 x the ray's start offset at the pixel) and how far from the camera pixels get one. g_pad2: free
     // spatial reuse: how far a neighbour may be, in pixels; most frames a reservoir counts for; a denoised share above 1 - snap is 1; the source radius the player's own body is shadowed with (0: as everything else)
+    float4 g_fog[6];                       // rt_fog.hlsl alone: the game's distance fog, rows 41 to 46 of its per-frame constants, the heights moved into scene space
 };
 cbuffer PassCb : register(b1) { uint p_a, p_b, p_c, p_d; }   // per dispatch; meaning in each shader
 #define RT_HAND_NEAREST 0x200u   // with it, the sun's: every ray looks for the nearest occluder at once (rt_shadow.hlsl)

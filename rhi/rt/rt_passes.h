@@ -44,6 +44,7 @@ struct Constants {                 // rt_common.hlsli: RtCb. Matrices are row-ma
     UINT  lsFlags, lsCandidates; float lsLightNear, lsLightSize;   // LS_*; most lights of a grid cell looked at a pixel (1..128); a shadow ray stops this far short of the light; radius of the light's source (0: a point)
     float lsSpatialRadius; UINT lsMaxM; float lsSnap, lsBodySize; float pad1, contactLen, contactReach, pad2;   // contactLen, contactReach (FLAG_CONTACT): the march's length in units (0: 1.25 x the ray's start offset) and how far from the camera pixels get one. (pad1, pad2: free; rt_test uses pad1. It was beside geoNormalReach until lsFillSize and the thin-surface pair filled that row.)
     // spatial reuse radius in pixels; most frames a reservoir counts for; denoised shares above 1 - lsSnap are 1; the source radius instances of MASK_PLAYERBODY are shadowed with when it is larger than lsLightSize (0: off)
+    float fog[6][4];                   // rt_fog.hlsl alone (rtp::FogLight): rows 41 to 46 of the game's per-frame constants (rtp::FogRows)
 };
 enum : UINT { LS_TEMPORAL = 1, LS_SPATIAL = 2, LS_GGX = 4, LS_FP_TRACE = 8, LS_FP_MATRIX = 16, LS_NOSHADOW = 32, LS_CENTRE = 64, LS_SIGNAL = 128 };   // (LS_SIGNAL is set by Lights() itself: Settings::lightsSignal)   // rt_common.hlsli: RT_LS_*
 enum : UINT { FLAG_SUN = 1, FLAG_FEEDBACK = 2, FLAG_TEX_GAMMA = 4, FLAG_AMB_GAMMA = 8, FLAG_LIT = 16, FLAG_BACKSUN = 32, FLAG_BACK_BLACK = 64, FLAG_ALL_LIGHTS = 128, FLAG_STATIC_HISTORY = 256, FLAG_OCCLUDER_DIST = 512,

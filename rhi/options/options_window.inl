@@ -31,6 +31,7 @@ static const Place kPlaces[] = {
     { "F4RHI_GI_SUNSCALE",        0, "Bounced light", "F4RHI_GI", "Free." },
     { "F4RHI_GI_COLOUR",          0, "Bounced light", "F4RHI_GI", "Free." },
     { "F4RHI_GI_INDOORS",         0, "Bounced light", "F4RHI_GI", "Many: 0.4 to 0.8 ms a frame indoors." },
+    { "F4RHI_FOGLIGHT",           0, "Bounced light", "F4RHI_GI", "0.1 to 0.25 ms a frame indoors, in test scenes on an RTX 5070 Ti." },
     { "F4RHI_AO",                 0, "Bounced light", "", "About 2 ms a frame outdoors (at 2560 x 1440)." },
     { "F4RHI_CHARLIGHT",          0, "Characters", "", "Free. Off leaves out one pass of the game." },
     { "F4RHI_METAL",              1, "Material", "F4RHI_GGX", "Free without reflections." },

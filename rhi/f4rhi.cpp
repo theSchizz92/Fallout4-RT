@@ -4161,6 +4161,7 @@ extern "C++" {
 static void RtNextEndOfFrame(void* rendererData, void* renderTargetManager);
 static void FwdClear();   // forward surfaces (F4RHI_DXIL_RT), further down
 static void FogTick();   // F4RHI_FOG_FAR, further down
+static void FogLightTick(); static bool FogLightRows(float* range); static bool FogLightClear(const float* c);   // F4RHI_FOGLIGHT: the fog indoors in the light that reaches it (rt\rt_fog_game.inl, further down)
 namespace metal { static void Start(); static bool Marks(); static void Tick(); static float knobs[4]; } static void ColourTick(); static float g_bounceGrey = 0; static float g_rrHue = 1;   // F4RHI_HDR_COLOUR, F4RHI_FAR_COLOUR, F4RHI_GI_COLOUR (1 - the share), further down
 namespace fovopt { static void Tick(); }      // F4RHI_FOV_FIRST, F4RHI_FOV_THIRD: camera/fov.inl
 namespace bumps { static void Tick(); } namespace doorstep { static void Tick(); }   // F4RHI_SPRINTCAM: camera/bumps.inl; F4RHI_DOORSTEP: camera/doorstep.inl
@@ -4189,7 +4190,7 @@ static void PostScalePresent();   // dlss/menu_scale.inl (F4RHI_POSTSCALE, F4RHI
 __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* renderTargetManager, void* mainContext)
 {
     joblog::FrameMark jobFrame; hitchrep::Frame(); hitch::Scope hsFrame(hitch::kDllOther);   // hitch: the frame's line, then this function's own time
-    scenejobs::FeedArm(); loadhold::Frame(); gameload::Frame(); FogTick(); ColourTick(); metal::Tick(); VramTick(); TexDetailTick(); MvTick(); TexRangeTick(); fargrass::Tick(); fovopt::Tick(); bumps::Tick(); doorstep::Tick(); stuck::Tick(); tpose::Tick(); walk::Tick(); reload::Tick(); landed::Tick(); twice::Tick(); campath::Tick(); classic::Frame();   // hitch
+    scenejobs::FeedArm(); loadhold::Frame(); gameload::Frame(); FogTick(); FogLightTick(); ColourTick(); metal::Tick(); VramTick(); TexDetailTick(); MvTick(); TexRangeTick(); fargrass::Tick(); fovopt::Tick(); bumps::Tick(); doorstep::Tick(); stuck::Tick(); tpose::Tick(); walk::Tick(); reload::Tick(); landed::Tick(); twice::Tick(); campath::Tick(); classic::Frame();   // hitch
     { static bool profAsked = false; if (!profAsked && OnMainThread()) { profAsked = true; if (EnvIs("F4RHI_PROFILE", "1")) prof::Start(); } }
     { static bool stacksAsked = false; if (!stacksAsked) { stacksAsked = true; char t[16]; if (GetEnvironmentVariableA("F4RHI_STACKS", t, sizeof t) && atoi(t) > 0) prof::StartStacks(atoi(t)); } }
     static int on = 0; static bool wasDown = false, said = false, envRead = false;
@@ -4720,7 +4721,7 @@ static void CutSceneSet(const float* feet)
 // they are changed there, on the way to the card (N11_SetConstantsHook). Fog = min(limit, t^power) with t = distance x
 // row41.x - row41.z; the weather's limit (row43.w) holds up to t = 0.75 only and rises to all fog at t = 1, which is what
 // bleaches the far city: the fog's far end is moved out, t x F4RHI_FOG_FAR, and the weather keeps its colours and limit.
-extern "C" void N11_SetConstantsHook(unsigned bytes, void (*hook)(void*)); extern "C" void N11_CutStale();
+extern "C" void N11_SetConstantsHook(unsigned bytes, void (*hook)(void*)); extern "C" void N11_SetClearHook(bool (*hook)(const float*)); extern "C" void N11_CutStale();
 // F4RHI_FOG_BRIGHT (live; 1: the game's): outdoors, the brightness of the fog's own colours (rows 42 to 45, near and far, low and
 // high), whatever the weather makes them; how thick the fog is stays as it is.
 static float g_fogFar = 1, g_fogBright = 1;
@@ -4732,6 +4733,7 @@ static void FogConstants(void* data)
     static const unsigned char* const interior = reinterpret_cast<const unsigned char*>(GetModuleHandleA(nullptr)) + 0x6721bc4;
     N11_CutStale();   // a camera was set: what is cut open is worked out again from it (classic\cutaway.inl)
     if (classic::NoHaze()) { float* f = static_cast<float*>(data) + 41 * 4; f[0] = f[2] = 0; return; }   // seen from so far away the fog between the camera and the player would only hide him
+    if (FogLightRows(static_cast<float*>(data) + 41 * 4)) return;   // in a room: the fog's light comes later, from the passes
     if (g_fogFar >= 0.999f && g_fogBright == 1 && !(g_air > 0)) return; __try { if (*interior) return; } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
     float* range = static_cast<float*>(data) + 41 * 4; const float x = range[0], z = range[2];
     if (g_air > 0 && x > 0) { memcpy(g_airFog, range, sizeof g_airFog); for (int row = 1; row <= 4; ++row) for (int i = 0; i < 3; ++i) g_airFog[row * 4 + i] *= g_fogBright; g_airFogAt = g_presentIndex + 1; }
@@ -4742,7 +4744,7 @@ static void FogTick()   // once a frame
 {
     static UINT64 at = 0; static bool hooked = false; if (g.mode != 3 || (at && g_presentIndex - at < 30)) return; at = g_presentIndex;
     char e[32]; const bool clear = f4opt::Env("F4RHI_FOG_STYLE", e, sizeof e) && e[0] == '1'; const float v = clear ? 0.12f : f4opt::Env("F4RHI_FOG_FAR", e, sizeof e) ? (float)atof(e) : 1.0f; const float n = v >= 0.035f && v <= 1 ? v : 1.0f;
-    if (!hooked) { hooked = true; N11_SetConstantsHook(47 * 16, FogConstants); }
+    if (!hooked) { hooked = true; N11_SetConstantsHook(47 * 16, FogConstants); N11_SetClearHook(FogLightClear); }
     const float w = f4opt::Env("F4RHI_FOG_BRIGHT", e, sizeof e) ? (float)atof(e) : 1.0f, bright = w >= 0.05f && w <= 2 ? w : 1.0f;
     const float a = clear ? 0.0f : f4opt::Env("F4RHI_AIR", e, sizeof e) ? (float)atof(e) : 0.0f, air = a > 0 && a <= 20 ? a : 0.0f;
     if (air != g_air) { g_air = air; Log("outdoor haze (F4RHI_AIR): %.2f of the weather's fog", air); }
@@ -5427,6 +5429,7 @@ static RtNext rn;
 static void Crumb(ID3D12GraphicsCommandList* l, const char* name);   // (hitch-s1d, defined above RtNextRun: the reflection pass names its dispatches too)
 #include "rt/rt_reflect_game.inl"   // ray-traced reflections (F4RHI_RTREFLECT): ReflectInputs11, ReflectRun12, ReflectCompose, ReflectKeepScene
 #include "rt/rt_rayregen_game.inl"  // AMD's Ray Regeneration as the denoiser (F4RHI_RAYREGEN): RayRegenInputs11, RayRegenBegin, RayRegenEnd, RayRegenLamps
+#include "rt/rt_fog_game.inl"   // the fog indoors in the light that reaches it (F4RHI_FOGLIGHT): FogLightTick, FogLightRows, FogLightClear, FogLightInit, FogLightRun12, FogLightApply
 #include "options/cards.inl"   // which maker's denoiser this card can run, for the options' rows
 struct CameraMore { float viewMat[16]; float unjittered[16]; };
 static bool ReadCameraMore(int entry, CameraMore* o)   // the same cache entry ReadCameraCache picked: its view matrix (+0x50) and unjittered view-projection (+0x110)
@@ -5893,6 +5896,7 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
         if (scene.table12) rn.passes.SetMaterialTexture(1, scene.table12.Get(), DXGI_FORMAT_R8G8B8A8_UNORM);   // the colour table; uvRect is one texel
         startNrd();
         }
+        if (RtNextFlags() & 2) FogLightInit(rt.device.Get(), rn.passes.RootSignature());   // (made whether it is switched on or not: it may be at any time)
         if ((RtNextFlags() & 2) && !rn.cacheSaid) {   // once: the table does not depend on the picture's size (a failure leaves the indirect light as it was)
             rn.cacheSaid = true; char e[32]; int bounces = 1, mode = 0;
             if (GetEnvironmentVariableA("F4RHI_GI_BOUNCES", e, sizeof e)) bounces = (e[0] == 'a' || e[0] == 'A') ? 1000 : atoi(e);
@@ -5976,7 +5980,7 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
             }
             rn.geoNormal = !EnvIs("F4RHI_RTGEONORMAL", "0"); rn.rescue = !EnvIs("F4RHI_RTRESCUE", "0"); rn.jitterExact = EnvIs("F4RHI_RTJITTEREXACT", "1"); rn.passes.settings.atrousSkipFlat = !EnvIs("F4RHI_RTSKIPFLAT", "0");
             // GPU time: prep, nrd guides, shadow trace, shadow denoise (temporal + atrous) or shadow denoise (nrd) (SIGMA and the two passes around it), gi trace, gi denoise or gi denoise (nrd), gi upsample: the same names whichever denoiser runs (docs/port/integration_w3.md)
-            rn.passes.mark = [](ID3D12GraphicsCommandList4* l, const char* name) { Crumb(l, name); /* hitch-s1d */ g_gpuTime.Mark(l, !strcmp(name, "shadow trace") || !strcmp(name, "gi trace") || !strcmp(name, "prep") || !strcmp(name, "gi upsample") || !strcmp(name, "gi feedback") ? name : !strncmp(name, "nrd guides", 10) ? "nrd guides" : !strncmp(name, "shadow nrd", 10) ? "shadow denoise (nrd)" : !strncmp(name, "gi nrd", 6) ? "gi denoise (nrd)" : !strncmp(name, "gi cache", 8) ? "gi cache" : !strncmp(name, "shadow", 6) ? "shadow denoise" : !strncmp(name, "gi", 2) ? "gi denoise" : !strncmp(name, "lights", 6) && (strstr(name, "temporal") || strstr(name, "atrous") || strstr(name, "down")) ? "lights denoise" : name); };   // (the others of the lamps: "lights trace", "lights accumulate", "lights resolve")
+            rn.passes.mark = [](ID3D12GraphicsCommandList4* l, const char* name) { Crumb(l, name); /* hitch-s1d */ g_gpuTime.Mark(l, !strcmp(name, "shadow trace") || !strcmp(name, "gi trace") || !strcmp(name, "prep") || !strcmp(name, "gi upsample") || !strcmp(name, "gi feedback") ? name : !strncmp(name, "nrd guides", 10) ? "nrd guides" : !strncmp(name, "shadow nrd", 10) ? "shadow denoise (nrd)" : !strncmp(name, "gi nrd", 6) ? "gi denoise (nrd)" : !strncmp(name, "gi cache", 8) ? "gi cache" : !strncmp(name, "fog", 3) ? "fog light" : !strncmp(name, "shadow", 6) ? "shadow denoise" : !strncmp(name, "gi", 2) ? "gi denoise" : !strncmp(name, "lights", 6) && (strstr(name, "temporal") || strstr(name, "atrous") || strstr(name, "down")) ? "lights denoise" : name); };   // (the others of the lamps: "lights trace", "lights accumulate", "lights resolve")
         }
         rn.passes.ResetHistory(); rn.restir.ResetHistory(); rn.havePrev = false; rn.width = dv.width; rn.height = dv.height;
         Log("rt passes: ready at %ux%u (soft sun shadows %d, indirect light %d, glass %d; sun radius %.2f degrees, denoiser %d, %u + %u rays, attribute pool %s)", dv.width, dv.height,
@@ -6122,8 +6126,10 @@ static int RtNextRun(const game::RendererData* rd, const UINT* rtIds, const UINT
         if (cacheNow && rn.cacheSpace != g_spaceFrame + 1) { rn.cacheSpace = g_spaceFrame + 1; rn.cache.Reset(); }   // another interior: its cells lie in the same numbers as the last one's
         if (cacheNow) { c.ambT[3] *= rn.cacheAmb; c.offscreenBounce *= rn.cacheAmb; rn.cache.Attach(f, cam.posAdjust); }   // (scene space + PosAdjust = the world, where the cells stay put)
         if (own) RayRegenBegin(rt.list.Get(), want);
+        const bool fogNow = own && (want & 2) && FogLightWanted(); if (fogNow) rtp::FogRows(fogl.rows, cam.posAdjust[2], f.c.fog);
         if (own) rn.passes.Begin(rt.list.Get(), f);
         if (cacheNow) rn.cache.Update(rt.list.Get(), rn.passes);   // before either indirect pass shades a hit
+        if (fogNow) FogLightRun12(rt.list.Get(), f.c, !continued || jumped, haveSun);   // the light in the air of this room
         if (want & 1) rn.passes.Shadow(rt.list.Get());
         if ((want & 2) && !rn.useRestir) rn.passes.Gi(rt.list.Get());
         if ((want & 2) && rn.useRestir) {   // ReSTIR GI in place of Gi(), before End: with NRD on, its denoiser hook hands the reservoirs' light to rn.passes.NrdRadiance

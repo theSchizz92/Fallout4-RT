@@ -233,6 +233,7 @@ extern "C" int N11_GpuProf() { return n11::g_device && n11::g_device->immediate 
 extern "C" void N11_GpuProfStage(const char* name) { n11::Context* c = n11::g_device ? n11::g_device->immediate : nullptr; if (c && c->prof && name) c->prof->stage = c->prof->Stage(name); }
 extern "C" void N11_GpuProfLabel(ID3D11Resource* r, const char* name) { n11::Context* c = n11::g_device ? n11::g_device->immediate : nullptr; n11::ResourceCore* core = c && c->prof && r && name ? n11::CoreOf(r) : nullptr; if (core) c->prof->SetLabel(core, name); }
 extern "C" void N11_SetConstantsHook(unsigned bytes, void (*hook)(void*)) { n11::g_cbHookBytes = bytes; n11::g_cbHook = hook; }
+extern "C" void N11_SetClearHook(bool (*hook)(const float*)) { n11::g_clearHook = hook; }   // asked with the colour of every clear of a colour target; true: it is cleared to black (F4RHI_FOGLIGHT)
 // Constants of the module's own for its replacement shaders (pixel shader register b11): 16 floats, all 0 at the start. A new
 // value is in the shaders' next read, which may be a frame already recorded.
 extern "C" void N11_SetTuning(int index, float value) { n11::Device* d = n11::g_device ? &n11::g_device->core : nullptr; if (d && d->tune.cpu && index >= 0 && index < 16) static_cast<volatile float*>(static_cast<void*>(d->tune.cpu))[index] = value; }

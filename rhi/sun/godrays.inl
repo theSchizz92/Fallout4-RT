@@ -236,6 +236,7 @@ static float WorldWaterLevel()   // TES::pWorldSpace->fLODWaterHeight (src\f4sta
 extern "C" __declspec(dllexport) int __cdecl F4RHI_SunGodrays(int stage, void* a, void* b)
 {
     if (stage == 1) N11_GpuProfStage("post");   // [gpu4k] F4RHI_GPUPROF: the scene is drawn, the image-space effects follow (nothing unless that switch is on)
+    if (stage == 1) FogLightApply(a, b);      // the fog of a room, in the light that reaches it (rt\rt_fog_game.inl): before the picture is kept for the reflections
     if (stage == 1) ReflectKeepScene(a, b);   // ray-traced reflections (rt\rt_reflect_game.inl): this is the one call the game makes after the scene is lit and before the interface
     if (!Bridged() || dv.failed || !GodraysOn()) return 0;
     if (stage == 0) {

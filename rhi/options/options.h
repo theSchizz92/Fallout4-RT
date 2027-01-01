@@ -75,7 +75,7 @@ inline const PlayValue* PlayOptions(int* count)
         { "F4RHI_GI", "1" }, { "F4RHI_GI_SUNSCALE", "2.3" }, { "F4RHI_GI_COLOUR", "55" }, { "F4RHI_GODRAYS", "1" }, { "F4RHI_GODRAYS_SCALE", "20" }, { "F4RHI_GGX", "1" },   // (F4RHI_RTREFLECT stays at the code's 0: reflections are a choice in the Display menu, Off / On / Lite)
         { "F4RHI_LIGHTSHADOWS", "1" }, { "F4RHI_LIGHTFILL", "2" }, { "F4RHI_LIGHTFILL_SCALE", "0.5" }, { "F4RHI_LIGHTSHADOWS_SHADE", "40" }, { "F4RHI_CHARLIGHT", "0" },
         { "F4RHI_PIPBOYLIGHT_MODE", "1" },   // the player's own light casts shadows; the Display row offers Game's own / Shadows / Flashlight
-        { "F4RHI_REFLEX", "1" }, { "F4RHI_FRESH", "3" }, { "F4RHI_WAVES", "1" }, { "F4RHI_FOG_BRIGHT", "0.6" }, { "F4RHI_FOG_FAR", "0.04" }, { "F4RHI_AIR", "0.25" }, { "F4RHI_AIR_WARM", "0.5" },
+        { "F4RHI_REFLEX", "1" }, { "F4RHI_FRESH", "3" }, { "F4RHI_WAVES", "1" }, { "F4RHI_FOG_BRIGHT", "0.6" }, { "F4RHI_FOG_FAR", "0.04" }, { "F4RHI_FOGLIGHT", "1" }, { "F4RHI_AIR", "0.25" }, { "F4RHI_AIR_WARM", "0.5" },
         { "F4RHI_SMOOTH", "1" }, { "F4RHI_RELEASEMS", "1" }, { "F4RHI_PLACED", "2" }, { "F4RHI_LOADHOLD", "5" },
         { "F4RHI_LOADSCALE", "1" }, { "F4RHI_PIPBOYSCALE", "1" }, { "F4RHI_POSTSCALE", "1" }, { "F4RHI_FLARESCALE", "1" },
     };
@@ -121,7 +121,7 @@ inline const MenuPlace* MenuOrder(int* count)
         { "F4RHI_DLSS", "" }, { "F4RHI_UPSCALER", "F4RHI_DLSS" }, { "F4RHI_DLSS_RR", "F4RHI_DLSS" }, { "F4RHI_DLSS_RR_HUE", "F4RHI_DLSS_RR" }, { "F4RHI_RAYREGEN", "F4RHI_DLSS" }, { "F4RHI_DLSS_HDR", "F4RHI_DLSS" }, { "F4RHI_TEX_DETAIL", "F4RHI_DLSS" }, { "F4RHI_SHARPEN", "F4RHI_DLSS" },
         { "F4RHI_FG", "" }, { "F4RHI_FPSCAP", "" }, { "F4RHI_REFLEX", "" }, { "F4RHI_COUNTER", "" },
         { "F4RHI_SHADOWS", "" }, { "F4RHI_SOFTSHADOWS", "F4RHI_SHADOWS" }, { "F4RHI_CASTER_RANGE", "F4RHI_SHADOWS" }, { "F4RHI_LODCASTERS_RANGE", "F4RHI_SHADOWS" },
-        { "F4RHI_GI", "" }, { "F4RHI_GI_SUNSCALE", "F4RHI_GI" }, { "F4RHI_GI_INDOORS", "F4RHI_GI" }, { "F4RHI_GI_COLOUR", "F4RHI_GI" }, { "F4RHI_CHARLIGHT", "" },
+        { "F4RHI_GI", "" }, { "F4RHI_GI_SUNSCALE", "F4RHI_GI" }, { "F4RHI_GI_INDOORS", "F4RHI_GI" }, { "F4RHI_GI_COLOUR", "F4RHI_GI" }, { "F4RHI_FOGLIGHT", "F4RHI_GI" }, { "F4RHI_CHARLIGHT", "" },
         { "F4RHI_LIGHTSHADOWS", "" }, { "F4RHI_LIGHTFILL_SCALE", "F4RHI_LIGHTSHADOWS" }, { "F4RHI_PIPBOYLIGHT_MODE", "F4RHI_LIGHTSHADOWS" }, { "F4RHI_PIPBOYLIGHT_WIDTH", "F4RHI_PIPBOYLIGHT_MODE" }, { "F4RHI_LIGHTSHADOWS_SHADE", "F4RHI_LIGHTSHADOWS" },
         { "F4RHI_AO", "" },
         { "F4RHI_GODRAYS", "" }, { "F4RHI_GODRAYS_SCALE", "F4RHI_GODRAYS" }, { "F4RHI_FOG_STYLE", "F4RHI_GODRAYS" }, { "F4RHI_AIR", "F4RHI_GODRAYS" }, { "F4RHI_AIR_WARM", "F4RHI_AIR" },
@@ -159,6 +159,7 @@ struct Table
         F4OPT("F4RHI_GI_INDOORS", "Indoor light bounces", "Ray tracing", CHOICE, LIVE, 0, 0, 0, "0|1|2", "One|Many|Many, brighter", "0", "Inside buildings light bounces on from surface to surface. Needs indirect light."),
         F4OPT("F4RHI_GI_SUNSCALE", "Bounced light strength", "Ray tracing", SLIDER, LIVE, 0, 4, 0.1, "", "", "1", "How much sunlight comes back from sunlit walls and ground into the shade outdoors. 1 is the measured amount. Needs indirect light."),
         F4OPT("F4RHI_GI_COLOUR", "Bounced light colour (%)", "Ray tracing", SLIDER, LIVE, 0, 100, 5, "", "", "50", "Colour of light bounced into the shade. High: true to life, walls look redder and more orange. Low: the hues of the original game, just as bright."),
+        F4OPT("F4RHI_FOGLIGHT", "Ray-traced indoor fog", "Ray tracing", TOGGLE, LIVE, 0, 1, 1, "", "", "0", "Fog inside buildings is lit only where light reaches it, so dark rooms stay dark. Off: the original game's fog, which glows by itself and turns dark rooms grey. Needs indirect light."),
         F4OPT("F4RHI_CHARLIGHT", "NPC self-lighting", "Ray tracing", TOGGLE, LIVE, 0, 1, 1, "", "", "1", "The game gives characters a little light of their own, which can make them glow in dark rooms. Off: they are lit like everything else."),
         F4OPT("F4RHI_AO", "Ambient occlusion (ray-traced)", "Ray tracing", TOGGLE, RESTART, 0, 1, 1, "", "", "0", "Darker corners and creases, traced with short rays. Hard to see while Indirect light is on."),
         F4OPT("F4RHI_CONTACTSHADOWS", "Contact shadows", "Ray tracing", TOGGLE, RESTART, 0, 1, 1, "", "", "0", "Small shadows where things touch each other, for the sun and the lamps."),

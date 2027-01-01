@@ -111,6 +111,7 @@ All read through `f4opt::Env` (directly or by `EnvIs`).
 | `F4RHI_WAVES` | 0 | 1 |
 | `F4RHI_FOG_BRIGHT` | 1 | 0.6 |
 | `F4RHI_FOG_FAR` | 1 | 0.04 |
+| `F4RHI_FOGLIGHT` | 0 | 1 (menu: "Ray-traced indoor fog"; 0 is the game's fog) |
 | `F4RHI_DLSS_RR_HUE` | 60 | 60 (offered in the menu as "True colours in shade (%)") |
 | `F4RHI_GI_COLOUR` | 50 | 55 ("Bounced light colour (%)") |
 | `F4RHI_GI_SUNSCALE` | 1 | 2.3 ("Bounced light strength", 0 to 4) |

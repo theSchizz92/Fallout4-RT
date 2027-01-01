@@ -256,6 +256,7 @@ With the unchanged executable pull request 7 is missing, and nothing else.
 | Distant stand-ins: the distance is measured to their real bound, and is a choice | `F4RHI_LODCASTERS_RANGE` | [3.4](#34-sun-shadows); `rhi/sun/lodcasters.inl` |
 | The flashlight's size, and far less light around its beam | `F4RHI_PIPBOYLIGHT_WIDTH`, `F4RHI_PIPBOYLIGHT_SPILL` | [`rt_pipboy.md`](rt_pipboy.md) |
 | The game's extra light on characters is off in the play configuration (pull request 32, Westbrooke117) | `F4RHI_CHARLIGHT` | `rhi/options/options.h` |
+| Indoors the distance fog and the empty background glow only where light reaches them | `F4RHI_FOGLIGHT` | [`rt_fog.md`](rt_fog.md) |
 | A choice of the FSR version (pull request 26, StarMrGamer) | `F4RHI_FSR_VERSION` | [`upscalers.md`](upscalers.md) |
 | The scan for the pipeline plan opens files by their real names (issue 38, Linux) | none | `devtools/psoscan` |
 
@@ -1031,6 +1032,14 @@ Radeon yet.**
   colours of real interiors): it made the light on an actor 5.0 times as much with the lamp out, 2.1 times by a lamp, 1.1 times in the sun.
 - **To know:** the rim is gone in bright places too. The console's `cl on` has no effect while the option is 0, and `cl off`
   (some players have it in `sStartingConsoleCommand`) none while it is set to 1.
+
+#### The fog indoors (`F4RHI_FOGLIGHT`; 1 in the play configuration, the live menu row "Ray-traced indoor fog")
+
+- **Problem:** dark tunnels and rooms turn grey with distance, and an opening with nothing behind it glows. The game blends what is far off towards one
+  fixed colour a cell and clears the empty background to it, whether any light reaches the air or not.
+- **What:** in rooms the fog's colours are held back on their way to the card, the light in the air is traced (128 x 72 tiles by 24 slices), and a full-screen pass
+  adds the game's fog times the share that is lit. How thick the fog is does not change, and in full light it is the game's. Outdoors nothing changes.
+- **Measured** offline: in a dark tunnel 5 to 8 % of the fog's light is left; beside a lamp all of it. 0.08 to 0.24 ms a frame (RTX 5070 Ti). [`rt_fog.md`](rt_fog.md).
 
 #### Tried and left out
 
@@ -2237,6 +2246,8 @@ are missing from it.
 | `F4RHI_GI_INDOORS` | 0 / 1 / 2 | 0 | — | live | Interiors only: further bounces added (2: brighter) |
 | `F4RHI_GI_INDOORS_BRIGHT` | number | 2 | — | — | What value 2 multiplies the cache's light by |
 | `F4RHI_CHARLIGHT` | 0 / 1 | not set (the game's) | 0 | live | NPC self-lighting: the game's extra light on characters, which no shadow stops |
+| `F4RHI_FOGLIGHT` | 0 / 1 | 0 | 1 | live | Ray-traced indoor fog: the fog of a room has the light that reaches it; 0: the game's fog ([`rt_fog.md`](rt_fog.md)) |
+| `F4RHI_FOGLIGHT_HISTORY` | 1 to 250 | 12 | — | — | Most frames the light in the air is averaged over |
 | `F4RHI_GI_CACHE` | 0 / 1 / 2 | 0 | — | — | Radiance cache mode |
 | `F4RHI_GI_CACHE_SCALE`, `_AMB`, `_HISTORY`, `_CELL`, `_BUDGET`, `_CELLS`, `_JITTER`, `_VIS` | numbers | 1, ?, 4, 16, 65536, 19 (log2), 0.5, 1 | — | — | Cache tuning |
 | `F4RHI_GI_RESTIR_TEMPORAL`, `_SPATIAL`, `_VISIBILITY`, `_VALIDATE`, `_RATE`, `_NEIGHBOURS`, `_HISTORY`, `_DENOISE_HISTORY` | numbers | 1, 1, 1, 1, 1, 3, 6, 12 | — | — | ReSTIR parts and counts |

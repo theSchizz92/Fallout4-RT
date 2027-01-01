@@ -17,7 +17,7 @@ int main()
     auto get = reinterpret_cast<int (__cdecl*)(int, char*, int)>(GetProcAddress(dll, "F4RHI_OptionGet"));
     auto set = reinterpret_cast<int (__cdecl*)(int, const char*)>(GetProcAddress(dll, "F4RHI_OptionSet"));
     if (!count || !find || !info || !get || !set) { printf("FAIL: an F4RHI_Option export is missing\n"); return 1; }
-    const int n = count(); CHECK(n == 71); char v[64];
+    const int n = count(); CHECK(n == 72); char v[64];
     for (int i = 0; i < n; ++i) {
         F4RhiOptionInfo in = {}; in.size = sizeof in; CHECK(info(i, &in) == 1); CHECK(get(i, v, sizeof v) >= 0); CHECK(find(in.name) == i);
         printf("%2d %-26s %-7s %-8s %-12s %s\n", i, in.name, in.type == 0 ? "toggle" : in.type == 1 ? "choice" : "slider", in.cls == 0 ? "live" : "restart", v[0] ? v : "(unset)", in.label);
@@ -43,7 +43,7 @@ int main()
             printf("row %2d id %08x type %d value %.3f %s", rows, r.id, r.movieType, r.value, r.text); for (int c = 0; c < r.choiceCount; ++c) printf(" [%s]", r.choices[c]); printf("\n");
             CHECK(r.id >= 0xFF400000u && r.id < 0xFF400100u); CHECK(r.movieType >= 0 && r.movieType <= 2); CHECK((r.movieType == 1) == (r.choiceCount > 0)); CHECK(r.value >= 0 && (r.movieType == 1 || r.value <= 1));
         }
-        CHECK(rows == 51);   // the 40 live options that menus offer and 11 restart ones
+        CHECK(rows == 52);   // the 41 live options that menus offer and 11 restart ones
         {   // the order (options.h MenuOrder): every offered live option once, the list followed exactly, an option below the one it needs
             int places = 0; const f4opt::MenuPlace* k = f4opt::MenuOrder(&places); int at[64], live = 0, liveRows = 0; CHECK(places == rows);
             for (int i = 0; i < rows; ++i) { r.size = sizeof r; rowOf(i, &r); at[i] = (int)(r.id - 0xFF400000u); for (int j = 0; j < i; ++j) CHECK(at[j] != at[i]); F4RhiOptionInfo oi = {}; oi.size = sizeof oi; CHECK(info(at[i], &oi)); liveRows += oi.cls == 0; if (i < places && strcmp(k[i].name, oi.name)) { printf("FAIL: row %d is %s, the order says %s\n", i, oi.name, k[i].name); ++g_fail; } }

@@ -747,12 +747,14 @@ inline void Context::ClearUav(ID3D11UnorderedAccessView* v, const UINT* asUint, 
     if (asUint) rec->list->ClearUnorderedAccessViewUint(gpu, view, u->core->r.res.Get(), asUint, 0, nullptr);
     else rec->list->ClearUnorderedAccessViewFloat(gpu, view, u->core->r.res.Get(), asFloat, 0, nullptr);
 }
+inline bool (*g_clearHook)(const float* colour) = nullptr;   // N11_SetClearHook
 inline void STDMETHODCALLTYPE Context::ClearRenderTargetView(ID3D11RenderTargetView* v, const FLOAT c[4])
 {
     Note("clear target", v ? (UINT64)static_cast<RenderTargetView*>(v)->format : 0);
     if (!v || FAILED(Open())) return; RenderTargetView* r = Stand(static_cast<RenderTargetView*>(v)); if (prof) ProfTexture(GpuProf::kClear, r->core);
     Require(&r->core->r, r->range, r->core, D3D12_RESOURCE_STATE_RENDER_TARGET);
     static const FLOAT black[4] = {}; if (dev->cut && r->core == dev->cutColour.load(std::memory_order_relaxed)) c = black;   // the world's picture while something is cut open: where nothing is left there is nothing, not the colour of a sky
+    static const FLOAT opaqueBlack[4] = { 0, 0, 0, 1 }; if (g_clearHook && g_clearHook(c)) c = opaqueBlack;   // the background of a room whose fog gets its light later
     rec->list->ClearRenderTargetView(r->handle, c, 0, nullptr);
 }
 inline void STDMETHODCALLTYPE Context::ClearDepthStencilView(ID3D11DepthStencilView* v, UINT flags, FLOAT d, UINT8 s)

@@ -23,7 +23,7 @@ static bool OptionApply(int, const char* name, const char* value)
     if (!strcmp(n, "PIPBOYSCALE")) { g_menuScale.pipAsked = -1; return true; }
     if (!strcmp(n, "POSTSCALE")) { g_menuScale.postAsked = -1; return true; }
     if (!strcmp(n, "DLSS") || !strcmp(n, "UPSCALER") || !strcmp(n, "DLSS_RR") || !strcmp(n, "FG")) { if (g.mode == 2) return false; g_upLiveAt.store(NowMs() + 250); return true; }   // (UpscalerLive takes them over; without a device yet the start does)
-    for (const char* k : { "WAVES", "FOG_BRIGHT", "FOG_FAR", "FOG_STYLE", "AIR", "AIR_WARM", "GRASS_FAR", "LODCASTERS_RANGE", "FRESH", "CLASSIC", "CLASSIC_SELF", "CLASSIC_WASD", "CLASSIC_CLEANSTEP", "CLASSIC_SECTIONS", "CLASSIC_BOUNCES", "CLASSIC_PIPLIGHT", "HDR_COLOUR", "FAR_COLOUR", "GI_COLOUR", "GI_SUNSCALE", "DLSS_RR_HUE", "RAYREGEN", "COUNTER", "TEX_DETAIL", "SHARPEN" }) if (!strcmp(n, k)) return true;   // (read again within half a second, through f4opt::Env)
+    for (const char* k : { "WAVES", "FOG_BRIGHT", "FOG_FAR", "FOGLIGHT", "FOG_STYLE", "AIR", "AIR_WARM", "GRASS_FAR", "LODCASTERS_RANGE", "FRESH", "CLASSIC", "CLASSIC_SELF", "CLASSIC_WASD", "CLASSIC_CLEANSTEP", "CLASSIC_SECTIONS", "CLASSIC_BOUNCES", "CLASSIC_PIPLIGHT", "HDR_COLOUR", "FAR_COLOUR", "GI_COLOUR", "GI_SUNSCALE", "DLSS_RR_HUE", "RAYREGEN", "COUNTER", "TEX_DETAIL", "SHARPEN" }) if (!strcmp(n, k)) return true;   // (read again within half a second, through f4opt::Env)
     if (!strncmp(n, "FOV_", 4)) { fovopt::again = true; return true; }
     if (!strcmp(n, "FLARESCALE")) { g_flareAsked = -1; return true; }
     if (!strcmp(n, "DLSS_HDR")) return true;   // (DlssHdrPresent reads it again within a quarter of a second)

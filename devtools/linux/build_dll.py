@@ -16,6 +16,7 @@ for m in re.finditer(r"@\('(cull_\w+\.hlsl)', '(\w+)', '(\w+\.h)', '(\w+)'\)", p
 batch(cmds, 'shaders')
 open(OUT + '/build_id.h', 'w').write('#define F4RHI_COMMIT "%s"\n' % re.sub('^(?=.)', 'commit ', subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short=8', 'HEAD'], capture_output=True, text=True).stdout.strip()))   # named in f4rhi.log, as rhi/build.ps1 does
 open(OUT + '/godrays_hlsli.h', 'w').write('static const char kGodraysHlsli[] = R"f4rhi(\n' + open(R + '/rt/rt_godrays.hlsli').read() + ')f4rhi";\n')
+open(OUT + '/fog_hlsli.h', 'w').write('static const char kFogHlsli[] = R"f4rhi(\n' + open(R + '/rt/rt_fog.hlsli').read() + ')f4rhi";\n')
 ggx = ROOT + '/.local/ggx/table'; print('GGX lighting table:', 'built in' if os.path.exists(ggx + '/ggx_table.h') else 'NOT built in')
 src = re.findall(r'\$here \+ \'\\([\w\\]+\.cpp)"', ps[ps.index('$dll ='):ps.index('cmd /c $dll')]) or []
 src = [f'{R}/{fwd(s)}' for s in src]; assert len(src) > 8, src
