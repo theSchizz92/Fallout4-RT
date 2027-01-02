@@ -1,6 +1,6 @@
 # System requirements
 
-For players who want to know whether a PC can run this build of Fallout 4 (1.10.163 with the Direct3D 12 renderer,
+For players who want to know whether a PC can run the Direct3D 12 renderer in Fallout 4 (1.11.240 or 1.10.163,
 ray-traced lighting, DLSS, FSR or XeSS, and HDR). State: version 1.4; the measurements are those of version 1.2.
 
 **Please read first:** we have run the build on one PC only (GeForce RTX 5090, Ryzen 7 9800X3D, 32 GB, 3840 x 2160).
@@ -25,7 +25,7 @@ All three columns assume ray tracing on. The frame rates and the choice of card 
 
 | Feature | Needs | Without it |
 |---|---|---|
-| The game | Your own copy of Fallout 4 for PC, version 1.10.163 | Nothing runs |
+| The game | Your own copy of Fallout 4 for PC, version 1.11.240 (what Steam installs) or 1.10.163 | Nothing runs |
 | Direct3D 12 renderer | A card and driver with Direct3D 12 | The game runs on its original Direct3D 11 renderer, and says so once |
 | Ray-traced shadows, lamps and indirect light | DirectX Raytracing 1.1: GeForce RTX, Radeon RX 6000 or newer, Intel Arc | The game's own lighting |
 | DLSS and Ray Reconstruction | GeForce RTX, driver 537.20 or newer | FSR or XeSS where its file is there, otherwise the game's own anti-aliasing at full resolution; and the build's own noise filter |

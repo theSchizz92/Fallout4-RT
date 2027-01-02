@@ -15,7 +15,7 @@
 namespace optwin {
 using classic::At; using classic::Exe; using classic::Global;
 enum : unsigned { kOpener = kIngameIdBase + 0xF0 };   // the ID of the row that opens the window: no option has it
-enum : size_t { kQueue = 0x5a5fa60, kMain = 0x5aa4278, kMessages = 0x58d0ac8, kHandOut = 0x1b2d300, kAddButton = 0x1b2d3f0, kAddStick = 0x1b2d5e0, kAddMessage = 0x204cb90, kSaveSettings = 0xbbd100, kPauseName = 0x204bc10, kMainName = 0x204b970, kLoadingName = 0x204b6d0 };
+static const size_t kQueue = RVA(0x5a5fa60), kMain = RVA(0x5aa4278), kMessages = RVA(0x58d0ac8), kHandOut = RVA(0x1b2d300), kAddButton = RVA(0x1b2d3f0), kAddStick = RVA(0x1b2d5e0), kAddMessage = RVA(0x204cb90), kSaveSettings = RVA(0xbbd100), kPauseName = RVA(0x204bc10), kMainName = RVA(0x204b970), kLoadingName = RVA(0x204b6d0);
 
 // ---- what stands where ----
 // needs: the conditions under which the row does anything, "&" between them: NAME (anything but 0) or NAME=value. cost: measured where a figure is given.
@@ -67,6 +67,7 @@ static const Place kPlaces[] = {
     { "F4RHI_FOV_HANDS",          5, "Field of view", "", "Not measured." },
     { "F4RHI_CLASSIC",            5, "Camera", "", "Depends on how much of the city is in view." },
     { "F4RHI_HDR",                5, "Colour", "", "No measurable cost." },
+    { "F4RHI_HDR_BRIGHTNESS",     5, "Colour", "F4RHI_HDR", "Free." },
     { "F4RHI_HDR_COLOUR",         5, "Colour", "F4RHI_HDR", "Free." },
     { "F4RHI_FAR_COLOUR",         5, "Colour", "F4RHI_GGX", "Free." },
     { "F4RHI_PIPBOYSCALE",        5, "Repairs while DLSS is on", "F4RHI_DLSS", "Saves time while the Pip-Boy is open." },
@@ -140,18 +141,18 @@ static bool RowOf(UINT id, F4RhiMenuRow* r) { bool found = false; g_rowsQuiet = 
 static double AsNumber(const gamemenu::Value& v) { const UINT t = v.type & 0x8f; return t == 5 ? v.number : t == 4 ? (double)(UINT)v.whole : t == 3 ? (double)(int)v.whole : t == 2 ? (double)(v.whole & 1) : -1; }
 static void RefreshRows()
 {
-    using gamemenu::Value; const auto Member = [](const Value& of, const char* name, Value* v) { return (of.type & 0x8f) >= 8 && of.owner && reinterpret_cast<bool (*)(void*, void*, const char*, Value*, bool)>(Exe() + 0x20a8060)(of.owner, of.object, name, v, (of.type & 0x8f) == 10); };
+    using gamemenu::Value; const auto Member = [](const Value& of, const char* name, Value* v) { return (of.type & 0x8f) >= 8 && of.owner && reinterpret_cast<bool (*)(void*, void*, const char*, Value*, bool)>(Exe() + RVA(0x20a8060))(of.owner, of.object, name, v, (of.type & 0x8f) == 10); };
     __try {
         char* const ui = static_cast<char*>(Global(classic::kUi)); if (!ui) return; const void* const* const name = reinterpret_cast<const void* const* (*)()>(Exe() + kMainName)(); const UINT n = At<UINT>(ui, 0x1a0); void** const menus = n && n < 64 ? At<void**>(ui, 0x190) : nullptr; char* menu = nullptr;
         for (UINT i = 0; menus && i < n; ++i) if (menus[i] && At<const void*>(menus[i], 0x50) == *name) menu = static_cast<char*>(menus[i]); if (!menu || !At<void*>(menu, 0x40)) return;
         Value panel, fader, list, rows; int changed = 0; const bool there = Member(At<Value>(menu, 0x20), "OptionsPanel_mc", &panel) && Member(panel, "Fader_mc", &fader) && Member(fader, "List_mc", &list) && Member(list, "entryList", &rows) && (rows.type & 0x8f) == 9;
-        const UINT count = there ? reinterpret_cast<UINT (*)(void*, void*)>(Exe() + 0x20a1e60)(rows.owner, rows.object) : 0;
+        const UINT count = there ? reinterpret_cast<UINT (*)(void*, void*)>(Exe() + RVA(0x20a1e60))(rows.owner, rows.object) : 0;
         for (UINT i = 0; i < count && i < 128; ++i) {
-            Value e, id, was; F4RhiMenuRow r; if (!reinterpret_cast<bool (*)(void*, void*, UINT, Value*)>(Exe() + 0x20a5b50)(rows.owner, rows.object, i, &e)) continue;
+            Value e, id, was; F4RhiMenuRow r; if (!reinterpret_cast<bool (*)(void*, void*, UINT, Value*)>(Exe() + RVA(0x20a5b50))(rows.owner, rows.object, i, &e)) continue;
             if (Member(e, "ID", &id) && AsNumber(id) >= kIngameIdBase && RowOf((UINT)AsNumber(id), &r) && Member(e, "value", &was) && AsNumber(was) != r.value) { gamemenu::Number(e, "value", r.value); ++changed; }
             gamemenu::Release(was); gamemenu::Release(id); gamemenu::Release(e);
         }
-        if (changed) { Value yes; yes.type = 2; yes.whole = 1; gamemenu::Set(list, "allowValueOverwrite", yes); reinterpret_cast<bool (*)(void*, void*, Value*, const char*, const Value*, size_t, bool)>(Exe() + 0x20b1d20)(list.owner, list.object, nullptr, "UpdateList", nullptr, 0, (list.type & 0x8f) == 10); yes.whole = 0; gamemenu::Set(list, "allowValueOverwrite", yes); }
+        if (changed) { Value yes; yes.type = 2; yes.whole = 1; gamemenu::Set(list, "allowValueOverwrite", yes); reinterpret_cast<bool (*)(void*, void*, Value*, const char*, const Value*, size_t, bool)>(Exe() + RVA(0x20b1d20))(list.owner, list.object, nullptr, "UpdateList", nullptr, 0, (list.type & 0x8f) == 10); yes.whole = 0; gamemenu::Set(list, "allowValueOverwrite", yes); }
         if (there) g_openerMoved = false; Log("options window: the settings page behind it: %s, %u rows, %d shown anew", there ? "found" : "not found", count, changed);
         gamemenu::Release(rows); gamemenu::Release(list); gamemenu::Release(fader); gamemenu::Release(panel);
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("options window: the settings page behind it could not be brought up to date"); }
@@ -172,7 +173,7 @@ static void __fastcall HandOut(void* queue, void* receiver)
     if (open || holding) {
         if (lettingGo) { lettingGo = false; for (const Held& h : held) if (h.device >= 0 && h.device <= 2) AddButton(queue, h.device, h.code, 0, h.secs); if (stickOut) reinterpret_cast<void (*)(void*, int, int, float, float, int, int)>(Exe() + kAddStick)(queue, 0, 0xb, 0, 0, 0, 0); }
         bool seen = false; for (int i = 0; i < toldCount; ++i) seen = seen || told[i] == receiver;
-        if (seen || toldCount == 8) { pass = false; At<UINT>(receiver, 8) = At<UINT>(queue, 0xef0); }   // as 0x141b2d3a0: what has come so far is never told to it
+        if (seen || toldCount == 8) { pass = false; At<UINT>(receiver, 8) = At<UINT>(queue, VER(0xef0, 0x1490)); }   // as 0x141b2d3a0: what has come so far is never told to it
         else told[toldCount++] = receiver;   // once more: it hears that every key is up
         if (holding && !open) { bool down = false; for (const Held& h : held) down = down || (h.device == byDevice && h.code == byCode); if (down && NowMs() - shutAt < 1500) upAt = 0; else if (!upAt) upAt = g_presentIndex + 1; else if (g_presentIndex > upAt) holding = false; came.clear(); }   // up: two presents more, until every receiver has passed over that too
     } else {
@@ -191,9 +192,10 @@ static void Start()   // once, at the first present
 {
     if (!IngameAsked()) { state = 0; return; }
     if (EnvIs("F4RHI_OPTIONS_WINDOW", "0")) { state = 0; Log("options window: off (F4RHI_OPTIONS_WINDOW=0): all rows stand in Settings > Display"); return; } if (EnvIs("F4RHI_OPTIONS_WINDOW", "2")) { state = 1; return; }
-    const IMAGE_NT_HEADERS* const nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(Exe() + reinterpret_cast<const IMAGE_DOS_HEADER*>(Exe())->e_lfanew); state = 0; if (nt->OptionalHeader.SizeOfImage < 0x5b00000) return;
+    state = 0; if (!GameKnown()) return;
     static const unsigned char first[] = { 0x40, 0x53, 0x48, 0x83, 0xec, 0x20 }, add[] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10 }, save[] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x40 };
-    if (memcmp(Exe() + kAddButton, add, sizeof add) || memcmp(Exe() + kSaveSettings, save, sizeof save)) { Log("options window: not the executable that was expected: no window, all rows stand in Settings > Display"); return; }
+    static const unsigned char add2[] = { 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18 }, save2[] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10 };   // 1.11.240
+    if (memcmp(Exe() + kAddButton, VER(add, add2), sizeof add) || memcmp(Exe() + kSaveSettings, VER(save, save2), sizeof save)) { Log("options window: not the executable that was expected: no window, all rows stand in Settings > Display"); return; }
     if (detour::Entry("the options window: the game's input", kHandOut, first, sizeof first, reinterpret_cast<void*>(HandOut), reinterpret_cast<void**>(&handOut))) { state = 1; Log("options window: ready: Settings > Display > Ray tracing options, or F10 in play"); }
 }
 enum { kNowhere, kMainMenu, kPauseMenu, kPlay };
@@ -246,6 +248,7 @@ static bool Fit(int w, int h)   // the window's size and place in a picture of w
     fTitle = Font(46, FW_SEMIBOLD); fTab = Font(32, FW_SEMIBOLD); fHead = Font(27, FW_SEMIBOLD); fRow = Font(34, FW_NORMAL); fBold = Font(34, FW_SEMIBOLD); fText = Font(29, FW_NORMAL); return true;
 }
 static void Frame_(const RECT& r, COLORREF c, int n) { Fill({ r.left, r.top, r.right, r.top + n }, c); Fill({ r.left, r.bottom - n, r.right, r.bottom }, c); Fill({ r.left, r.top, r.left + n, r.bottom }, c); Fill({ r.right - n, r.top, r.right, r.bottom }, c); }
+static int Inset(const RECT& r) { const int i = (r.bottom - r.top - S(40)) / 2; return i > S(8) ? S(8) : i > S(1) ? i : S(1); }   // above and below a button: none to spare on a page full of rows
 static void Control(const Line& l, int at, const RECT& r, bool live)   // the right-hand side of a row: its choices side by side, or a slider with its number
 {
     F4RhiOptionInfo in = {}; in.size = sizeof in; f4opt::Info(l.option, &in); const IngameShape sh = IngameShapeOf(l.option, in); char v[f4opt::VALUE]; Value(l.option, v, sizeof v); const int right = W - S(40), my_ = (r.top + r.bottom) / 2;
@@ -254,12 +257,12 @@ static void Control(const Line& l, int at, const RECT& r, bool live)   // the ri
         Fill(track, cSeg); Fill({ track.left, track.top, k, track.bottom }, live ? cGreen : cOff); Fill({ k - S(8), my_ - S(18), k + S(8), my_ + S(18) }, live ? cText : cOff); hits.push_back({ { track.left, r.top, track.right, r.bottom }, 3, at, 0 }); return; }
     char name[8][40]; int n = 0, wide = 0, w[8], pad = S(40); if (sh.movieType == 2) { strcpy_s(name[0], "Off"); strcpy_s(name[1], "On"); n = 2; } else for (size_t len; n < 8; ++n) { const char* p = IngamePart(sh.names, n, &len); if (!p) break; strncpy_s(name[n], p, len < 39 ? len : 39); }
     for (int i = 0; i < n; ++i) wide += w[i] = Wide(fText, name[i]); if (wide + n * pad > S(800)) pad = (S(800) - wide) / n; const int now = sh.movieType == 2 ? (v[0] && strcmp(v, "0") ? 1 : 0) : Choice(sh, in.type == f4opt::SLIDER, v); int x = right - wide - n * pad - (n - 1) * S(4);
-    for (int i = 0; i < n; ++i) { const RECT b = { x, r.top + S(8), x + w[i] + pad, r.bottom - S(8) }; Fill(b, i != now ? cSeg : live ? cGreen : cOff); Put(fText, i != now ? (live ? cText : cOff) : cDark, b, name[i], DT_CENTER); hits.push_back({ b, 2, at, i }); x = b.right + S(4); }
+    for (int i = 0; i < n; ++i) { const RECT b = { x, r.top + Inset(r), x + w[i] + pad, r.bottom - Inset(r) }; Fill(b, i != now ? cSeg : live ? cGreen : cOff); Put(fText, i != now ? (live ? cText : cOff) : cDark, b, name[i], DT_CENTER); hits.push_back({ b, 2, at, i }); x = b.right + S(4); }
 }
 static void GrassRow(int at, const RECT& r)   // the button's row: what is there, and the button
 {
     FILETIME when; const UINT64 size = fargrass::FileSize(&when); char t[96] = "Not built"; if (size) { FILETIME here; SYSTEMTIME d; FileTimeToLocalFileTime(&when, &here); FileTimeToSystemTime(&here, &d); sprintf_s(t, "Built %04d-%02d-%02d", d.wYear, d.wMonth, d.wDay); }
-    const char* const name = grassAsked ? "Press again to start" : size ? "Rebuild" : "Build"; const int w = Wide(fText, name) + S(48), right = W - S(40); const RECT b = { right - w, r.top + S(8), right, r.bottom - S(8) };
+    const char* const name = grassAsked ? "Press again to start" : size ? "Rebuild" : "Build"; const int w = Wide(fText, name) + S(48), right = W - S(40); const RECT b = { right - w, r.top + Inset(r), right, r.bottom - Inset(r) };
     Put(fText, cDim, { S(48) + Wide(at == row ? fBold : fRow, "Grass file") + S(18), r.top + S(3), W, r.bottom }, t); Fill(b, grassAsked ? cAmber : cGreen); Put(fText, cDark, b, name, DT_CENTER); hits.push_back({ b, 6, at, 0 });
 }
 enum { kJobH = 470 };

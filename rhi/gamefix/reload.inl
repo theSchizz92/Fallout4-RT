@@ -31,7 +31,7 @@ static void Self(char* effect, const void* context, char* generator, int mode)
 static void Tick()   // every frame, on the game's main thread; the animations run on others
 {
     static UINT n = 0; static bool asked = false; if (n++ % 30 || !OnMainThread()) return; const bool want = EnvIs("F4RHI_RELOADFIX", "1");
-    if (want && !asked) { asked = true; static const unsigned char first[] = { 0x48, 0x89, 0x5c, 0x24, 0x10 }; if (!detour::Entry("what a change of state does to a running animation", 0x19bdfa0, first, sizeof first, (void*)Self, (void**)&was)) was = nullptr; Log("reload: %s", was ? "goes on when the character moves, sneaks or sprints (F4RHI_RELOADFIX=1)" : "left as the game has it"); }
+    if (want && !asked) { asked = true; static const unsigned char first[] = { 0x48, 0x89, 0x5c, 0x24, 0x10 }; if (!detour::Entry("what a change of state does to a running animation", RVA(0x19bdfa0), first, sizeof first, (void*)Self, (void**)&was)) was = nullptr; Log("reload: %s", was ? "goes on when the character moves, sneaks or sprints (F4RHI_RELOADFIX=1)" : "left as the game has it"); }
     on = want && was;
 }
 }

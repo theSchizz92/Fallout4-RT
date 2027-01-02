@@ -166,7 +166,7 @@ static const char* PlayerBodyRead()
 {
     __try {
         const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr));
-        const char* player = *reinterpret_cast<const char* const*>(exe + 0x5aa4388); if (!player) return nullptr;
+        const char* player = *reinterpret_cast<const char* const*>(exe + RVA(0x5aa4388)); if (!player) return nullptr;
         if (*(const unsigned char*)(player + 0xdfe) & 0x10) return nullptr;
         const char* loaded = *(const char* const*)(player + 0xf0); if (!loaded) return nullptr;
         const char* third = *(const char* const*)(loaded + 8); const char* first = *(const char* const*)(player + 0xb78);
@@ -179,8 +179,8 @@ static bool CasterRead(const void* geometry, CasterLook* o)
 {
     __try {
         static const char* const exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr));
-        const char* root = *reinterpret_cast<const char* const*>(exe + 0x6721b70);
-        const bool indoors = *reinterpret_cast<const unsigned char*>(exe + 0x6721bc4) != 0; const char* const lodRoot = indoors ? *reinterpret_cast<const char* const*>(exe + 0x5aa4168) : nullptr;   // "LODRoot" (src\f4staging\f4blk_140d30000_7_f4.cpp:310)
+        const char* root = *reinterpret_cast<const char* const*>(exe + RVA(0x6721b70));
+        const bool indoors = *reinterpret_cast<const unsigned char*>(exe + RVA(0x6721bc4)) != 0; const char* const lodRoot = indoors ? *reinterpret_cast<const char* const*>(exe + RVA(0x5aa4168)) : nullptr;   // "LODRoot" (src\f4staging\f4blk_140d30000_7_f4.cpp:310)
         const char* n = static_cast<const char*>(geometry); o->attached = o->hidden = o->player = false;
         const char* prop = *(const char* const*)(n + 0x138); o->lighting = prop && *(const char* const*)prop == g_lightingPropertyVtable;
         for (int depth = 0; n && depth < 64; ++depth) {

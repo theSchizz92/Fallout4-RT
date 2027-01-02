@@ -1,6 +1,6 @@
 // The sun on water and light lost in it, for the game's water pixel shaders rebuilt as DXIL (docs\port\water.md).
 // Included after fwd_rt.hlsli by the sources `devtools\shaders\fwd.py --water` writes. Space 0 is the game's own:
-//   cb0[1] xyz direction to the sun, view space, w its strength; cb0[2] xyz sun colour
+//   cb0[F4FWD_WATER_SUN] xyz direction to the sun, view space, w its strength; the row after it xyz sun colour (rows 1 and 2; 2 and 3 in 1.11.240: fwd.py)
 //   cb1[0] xyz shallow colour, cb1[8].x power of the game's highlight, cb1[10].w depth range
 //   cb12[0..2] world -> view
 // Everything answers what the game's shader had while F4FWD_FLAG_WATER is not set (switch off, interior, menus).
@@ -28,13 +28,13 @@ float3 F4WaterSun(float4 svPosition, float3 own)
     float a2 = min(max(1.0 / (2.0 * max(cb1[8].x, 1.0) + 1.0), f4fwd_water.w * f4fwd_water.w) + spread, 1.0);   // Phong power p: Blinn 4p
     float4 n4 = float4(f4w_normal, 0.0);
     float3 n = normalize(float3(dot(cb12[0], n4), dot(cb12[1], n4), dot(cb12[2], n4)));
-    float3 v = -normalize(f4w_view), l = cb0[1].xyz, h = normalize(v + l);
+    float3 v = -normalize(f4w_view), l = cb0[F4FWD_WATER_SUN].xyz, h = normalize(v + l);
     float nl = saturate(dot(n, l)), nv = max(abs(dot(n, v)), 0.02), nh = saturate(dot(n, h)), vh = saturate(dot(v, h));
     float d = nh * nh * (a2 - 1.0) + 1.0;
     float vis = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2), 1e-4);
     float lobe = min(a2 / (d * d) * vis * nl * (0.02 + 0.98 * pow(1.0 - vh, 5.0)) * f4fwd_water.x, f4fwd_water.y);
     if (lobe < 0.002) return float3(0.0, 0.0, 0.0);      // no ray for a pixel with no glint
-    return cb0[1].w * cb0[2].xyz * lobe * F4FwdScale(svPosition);
+    return cb0[F4FWD_WATER_SUN].w * cb0[F4FWD_WATER_SUN + 1].xyz * lobe * F4FwdScale(svPosition);
 }
 
 // Light from the bed, by the way it goes through the water: after one depth range it has the hue of the shallow colour.

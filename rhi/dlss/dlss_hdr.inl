@@ -8,8 +8,9 @@
 //                              that calls the export below; anything missing and DLSS stays in the anti-aliasing slot.
 //   F4RHI_DLSS_HDR_FLAGS=<n>   the DLSS create flags instead of 25 (1 HDR + 8 auto-exposure + 16 vectors at render size)
 //   F4RHI_DLSS_HDR_STRETCH=<m> which render-size buffers are stretched to the whole target after the upscale:
-//                              1 depth (depth target 1), 2 motion (target 32), 4 mask (target 30), 8 the VATS target (15).
-//                              Default 15.
+//                              1 depth (depth target 1), 2 motion (target 32), 4 mask (target 30), 8 the VATS target (15),
+//                              16 the refraction target (14: heat above a fire, cloaked bodies; only on frames that have some).
+//                              Default 31. Read again every quarter of a second.
 //   F4RHI_SHARPEN=<0 to 100>   (live) the finished picture is sharpened behind the upscaler, before anything of the HUD is drawn, in both orders
 //   F4RHI_DLSS_HDR_KEEPJITTER=1  the game's jitter offsets are not zeroed for the passes after the upscale (comparison)
 //
@@ -223,6 +224,10 @@ static void DlssHdrStretchDeep(ID3D11DeviceContext* c, const game::RenderTarget&
     DlssHdrPass(c, g_hdr.stretchPs.Get(), g_hdr.deepAll.Get(), t.rtView, nullptr, want.Width, want.Height, (float)rw / g_hdr.deepW, (float)rh / g_hdr.deepH, g_hdr.deepW, g_hdr.deepH, rw, rh);
 }
 
+// Whether this frame drew anything that bends the picture: the game's own flag, which its refraction effect (number 5, in DrawWorld::Imagespace) asks and then clears.
+// Without the game (stage_test) there is no such place: yes.
+static bool RefractionDrawn() { __try { return *(reinterpret_cast<const unsigned char*>(GetModuleHandleA(nullptr)) + RVA(0x6733409)) != 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return true; } }
+
 #include "../classic/meter.inl"   // the classic view's own light meter
 
 // Stage 0.
@@ -245,9 +250,9 @@ static int DlssHdrUpscale(void* rendererData, void* renderTargetManager, const f
     a.output = g_hdr.deep[0].Get();
     static float sign = 0; if (sign == 0) { char e[8]; sign = GetEnvironmentVariableA("F4RHI_DLSSJITTER", e, sizeof e) ? (float)atof(e) : 1.0f; if (sign == 0) sign = 1e-9f; }
     a.jitterX = offsets[0] * 0.5f * in.Width * sign; a.jitterY = -offsets[1] * 0.5f * in.Height * sign;   // as F4RHI_DlssGame
-    const float* ratio = reinterpret_cast<const float*>(static_cast<const char*>(renderTargetManager) + 0xf88);
+    const float* ratio = reinterpret_cast<const float*>(static_cast<const char*>(renderTargetManager) + VER(0xf88, 0xfb8));
     const bool scaled = ratio[0] > 0.3f && ratio[0] < 1 && ratio[1] > 0.3f && ratio[1] < 1;
-    if (scaled) { a.renderWidth = (unsigned)floorf(in.Width * ratio[0]); a.renderHeight = (unsigned)floorf(in.Height * ratio[1]); }
+    if (scaled) { a.renderWidth = Drawn(in.Width, ratio[0]); a.renderHeight = Drawn(in.Height, ratio[1]); }
     const UINT rw = a.renderWidth ? a.renderWidth : in.Width, rh = a.renderHeight ? a.renderHeight : in.Height;
     a.mvScaleX = (float)rw; a.mvScaleY = (float)rh;
     static int flags = -1; if (flags < 0) { char e[8]; flags = GetEnvironmentVariableA("F4RHI_DLSS_HDR_FLAGS", e, sizeof e) ? atoi(e) : 25; }
@@ -268,19 +273,22 @@ static int DlssHdrUpscale(void* rendererData, void* renderTargetManager, const f
         if (toPrev) { char s[400] = ""; for (int i = 0; i < 16; ++i) { char one[32]; sprintf_s(one, " %.9g", toPrev[i]); strcat_s(s, one); } Log("DLSS dump %s: depth from %.6f, clip space to the last frame's:%s", name, GameDepthMin(), s); }
         DlssDumpOne(a.color, name, "colour", 0, rw, rh, 0, 0); DlssDumpOne(a.motion, name, "motion", 1, rw, rh, a.mvScaleX, a.mvScaleY); DlssDumpOne(a.depth, name, "depth", 2, rw, rh, 0, 0); }
 dumpLater:
+    DumpTargets(rd, rtIds, a.color, rw, rh);
     if (RrActive()) RrCollect(rd, rtIds);   // F4RHI_DLSS_RR: this frame's G-buffer and camera for Ray Reconstruction's guides, before the stretch below rewrites target 30 (docs/port/dlss_hdr.md; with flags bit 0 RrNative takes the colour as linear HDR, no tone-map detour)
     { D3D11_TEXTURE2D_DESC bo; a.output->GetDesc(&bo); BurstSources(a.color, rw, rh, bo.Width, bo.Height); }   // F4RHI_BURST_SRC (a diagnostic, off)
     const int ok = F4RHI_Dlss(&a);
     if (!ok) { static int said = 0; if (said++ < 3) Log("DLSS before post-processing: the evaluate did not run; this frame keeps the old order"); return 0; }
     if (wantMv) MvAfter(mvf);
     if (scaled) {   // what later passes read beside the colour, brought to the same extent
-        static int which = -1; if (which < 0) { char e[8]; which = GetEnvironmentVariableA("F4RHI_DLSS_HDR_STRETCH", e, sizeof e) ? atoi(e) : 15; }
+        static int which = -1; static UINT64 readAt = 0; if (which < 0 || g_presentIndex - readAt >= 15) { readAt = g_presentIndex; char e[8]; which = GetEnvironmentVariableA("F4RHI_DLSS_HDR_STRETCH", e, sizeof e) ? atoi(e) : 31; }
         ID3D11Device* device = g.device11.Get(); ID3D11DeviceContext* c = g.context11.Get();
         if (which) { ContextState11 saved(c);
             if (which & 1) DlssHdrStretchDepth(device, c, rd->depthStencilTargets[ds], rw, rh);
             if (which & 2) DlssHdrStretchDeep(c, rd->renderTargets[m], rw, rh);
             if ((which & 4) && k < 101) DlssHdrStretchDeep(c, rd->renderTargets[k], rw, rh);
-            if ((which & 8) && vats < 101) DlssHdrStretchDeep(c, rd->renderTargets[vats], rw, rh); }   // VATS queries and mask were drawn at render size just before; effect 12 reads them later
+            if ((which & 8) && vats < 101) DlssHdrStretchDeep(c, rd->renderTargets[vats], rw, rh);   // VATS queries and mask were drawn at render size just before; effect 12 reads them later
+            if ((which & 16) && rtIds[14] < 101 && RefractionDrawn()) { DlssHdrStretchDeep(c, rd->renderTargets[rtIds[14]], rw, rh);   // (left as it was, the shimmer of a fire lay to the upper left of it)
+                static bool told = false; if (!told) { told = true; Log("DLSS before post-processing: refraction on the picture (heat, cloaked bodies): its target is stretched as well"); } } }
     }
     DlssHdrOpen(rd, rtIds);   // from here to stage 2 whoever names target 1 or 2 has the 16-bit one (the copy a menu that holds the picture makes included)
     g_hdr.full = true;
@@ -294,7 +302,7 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_DlssHdr(int stage, void* rend
     if (stage == 0) return DlssHdrUpscale(rendererData, renderTargetManager, offsets);
     if (stage == 3) { ++g_presentIndex; DlssHdrPresent(); return 0; }   // never the game: rhi\dlss\test\stage_test.cpp says that a present went by (F4RHI_Frame reads the game's own memory)
     if (!renderTargetManager) return 0;
-    char* mgr = static_cast<char*>(renderTargetManager); float* f = reinterpret_cast<float*>(mgr + 0xf88);   // current x, y, wanted x, y; +0xfa7: use the dynamic viewport
+    char* mgr = static_cast<char*>(renderTargetManager); float* f = reinterpret_cast<float*>(mgr + VER(0xf88, 0xfb8));   // current x, y, wanted x, y; +0xfa7: use the dynamic viewport
     if (stage == 1) {
         if (!g_hdr.full || g_hdr.saved) return MenuScaleBegin(rendererData, mgr);   // F4RHI_MENUSCALE (dlss/menu_scale.inl): a pause frame under a render scale. (`full` alone decides: a held picture stays output-size when the switch goes off meanwhile)
         if (!g_hdr.open && rendererData && g_hdr.deep[1]) {   // no stage 0 in this frame (a menu holds the picture): target 1 holds it, put back by the game
@@ -302,10 +310,10 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_DlssHdr(int stage, void* rend
             if (s < 101 && rd->renderTargets[s].srView) { ContextState11 saved(g.context11.Get());
                 DlssHdrPass(g.context11.Get(), g_hdr.loadPs.Get(), rd->renderTargets[s].srView, g_hdr.deepRtv[0].Get(), nullptr, g_hdr.deepW, g_hdr.deepH, 1, 1, g_hdr.deepW, g_hdr.deepH, g_hdr.deepW, g_hdr.deepH); }
             DlssHdrOpen(rd, ids); if (g_hdr.held++ < 3) Log("DLSS before post-processing: a held picture (no world drawn) goes through the effects at the output size"); }
-        memcpy(g_hdr.savedRatio, f, sizeof g_hdr.savedRatio); g_hdr.savedFlag = mgr[0xfa7];
+        memcpy(g_hdr.savedRatio, f, sizeof g_hdr.savedRatio); g_hdr.savedFlag = mgr[VER(0xfa7, 0xfe4)];
         if (offsets) { g_hdr.savedOffsets[0] = offsets[0]; g_hdr.savedOffsets[1] = offsets[1]; }
         g_hdr.saved = true; g_hdr.inside = true;
-        f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[0xfa7] = 0;
+        f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[VER(0xfa7, 0xfe4)] = 0;
         static const bool keepJitter = EnvIs("F4RHI_DLSS_HDR_KEEPJITTER", "1");
         if (offsets && !keepJitter) offsets[0] = offsets[1] = 0;   // what is drawn from here on is not anti-aliased over time
         return 1;
@@ -316,7 +324,7 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_DlssHdr(int stage, void* rend
             const game::RendererData* rd = static_cast<const game::RendererData*>(rendererData); const UINT s = reinterpret_cast<const UINT*>(mgr + game::kRenderTargetIds)[game::RT_MAIN];
             if (rd && s < 101 && rd->renderTargets[s].rtView) { ContextState11 saved(g.context11.Get());
                 DlssHdrPass(g.context11.Get(), g_hdr.loadPs.Get(), g_hdr.deepSrv[0].Get(), rd->renderTargets[s].rtView, nullptr, g_hdr.deepW, g_hdr.deepH, 1, 1, g_hdr.deepW, g_hdr.deepH, g_hdr.deepW, g_hdr.deepH); } }
-        memcpy(f, g_hdr.savedRatio, sizeof g_hdr.savedRatio); mgr[0xfa7] = g_hdr.savedFlag;
+        memcpy(f, g_hdr.savedRatio, sizeof g_hdr.savedRatio); mgr[VER(0xfa7, 0xfe4)] = g_hdr.savedFlag;
         if (offsets) { offsets[0] = g_hdr.savedOffsets[0]; offsets[1] = g_hdr.savedOffsets[1]; }
         g_hdr.saved = false; g_hdr.inside = false;
         return 1;

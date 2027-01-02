@@ -8,6 +8,7 @@
 #include "n11_dxil.h"
 #include "n11_gpuprof.h"
 #include "f4geo.h"
+#include "../game.h"   // GameNew
 
 namespace n11 {
 
@@ -471,7 +472,9 @@ struct Context final : ID3D11DeviceContext {
     void STDMETHODCALLTYPE OMGetDepthStencilState(ID3D11DepthStencilState** s, UINT* ref) override { if (s) { *s = depth; if (depth) depth->AddRef(); } if (ref) *ref = stencilRef; }
     void STDMETHODCALLTYPE RSSetState(ID3D11RasterizerState* s) override { auto* x = static_cast<RasterizerState*>(s); if (raster != x) { raster = x; dirtyPipeline = true; dirtyScissor = true; } }
     void STDMETHODCALLTYPE RSGetState(ID3D11RasterizerState** s) override { *s = raster; if (raster) raster->AddRef(); }
-    void STDMETHODCALLTYPE RSSetViewports(UINT n, const D3D11_VIEWPORT* v) override { viewportCount = n > 4 ? 4 : n; if (v) memcpy(viewports, v, viewportCount * sizeof *v); dirtyViewport = true; }
+    void STDMETHODCALLTYPE RSSetViewports(UINT n, const D3D11_VIEWPORT* v) override { viewportCount = n > 4 ? 4 : n; if (v) memcpy(viewports, v, viewportCount * sizeof *v); dirtyViewport = true; for (UINT i = 0; GameNew() && i < viewportCount; ++i) WholeView(viewports[i]); }
+    // 1.11.240 draws the world at 2559 x 1439 where it means 2560 x 1440 (its ratio is 0.00001 short of it, see Drawn in game.h): everything one pixel too small, the last column and row empty, a line at the picture's edge.
+    static void WholeView(D3D11_VIEWPORT& v) { const float w = g_drawnSize[0] - v.Width, h = g_drawnSize[1] - v.Height; if (w >= 0 && w <= 1 && h >= 0 && h <= 1) { v.Width = g_drawnSize[0]; v.Height = g_drawnSize[1]; } }
     void STDMETHODCALLTYPE RSGetViewports(UINT* n, D3D11_VIEWPORT* v) override { if (!v) { *n = viewportCount; return; } if (*n > viewportCount) *n = viewportCount; memcpy(v, viewports, (size_t)*n * sizeof *v); }
     void STDMETHODCALLTYPE RSSetScissorRects(UINT n, const D3D11_RECT* r) override { scissorCount = n > 4 ? 4 : n; if (r) memcpy(scissors, r, scissorCount * sizeof *r); dirtyScissor = true; }
     void STDMETHODCALLTYPE RSGetScissorRects(UINT* n, D3D11_RECT* r) override { if (!r) { *n = scissorCount; return; } if (*n > scissorCount) *n = scissorCount; memcpy(r, scissors, (size_t)*n * sizeof *r); }
@@ -535,7 +538,8 @@ struct Context final : ID3D11DeviceContext {
         q->ended = true; q->endFence = ~0ull; q->Pin(); rec->queries.push_back(q);
         if (wasOpen) { if (predicate == q || combined) ApplyPredication(); q->Unpin(); }
     }
-    HRESULT STDMETHODCALLTYPE GetData(ID3D11Asynchronous* a, void* data, UINT size, UINT flags) override;
+    HRESULT STDMETHODCALLTYPE GetData(ID3D11Asynchronous* a, void* data, UINT size, UINT flags) override; bool WaitsForNothing(const Query* q);
+    const void* asked = nullptr; UINT64 askedRun = ~0ull; LONGLONG askedAt = 0;   // the query a poll without a flush left unanswered first since the last submit, and when
     UINT64 Samples(const Query* q) const { UINT64 n = dev->occCpu[q->slot]; for (int p : q->parts) n += dev->occCpu[p]; return n; }
     void STDMETHODCALLTYPE ExecuteCommandList(ID3D11CommandList* list, BOOL restore) override;
     HRESULT STDMETHODCALLTYPE FinishCommandList(BOOL restore, ID3D11CommandList** out) override;
@@ -777,12 +781,23 @@ inline void STDMETHODCALLTYPE Context::ClearState()
     blendFactor[0] = blendFactor[1] = blendFactor[2] = blendFactor[3] = 1; sampleMask = 0xffffffffu; stencilRef = 0; viewportCount = scissorCount = 0; topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
     MarkAllDirty();
 }
+// The game polls without a flush, once a frame, and the next Present hands the work over. When a save is loaded it polls in a loop instead until the buffers of
+// every torn limb are through (BGSSaveLoadManager::EndLoadGame); in 1.11.240 the loading screen is over by then, nothing presents, and the loop never ended. The
+// same query asked about again, a millisecond later and with no submit between, means that somebody waits for a list that is still open.
+inline bool Context::WaitsForNothing(const Query* q)
+{
+    LARGE_INTEGER t, f; QueryPerformanceCounter(&t); const UINT64 run = dev->runs.load();
+    if (askedRun != run) { askedRun = run; asked = q; askedAt = t.QuadPart; return false; }
+    QueryPerformanceFrequency(&f); if (asked != q || (t.QuadPart - askedAt) * 1000 < f.QuadPart) return false;
+    static bool said = false; if (!said) { said = true; Log("native: the game waits for the card with the work still in an open list (GetData without a flush): the list is handed over (said once)"); }
+    return true;
+}
 inline HRESULT STDMETHODCALLTYPE Context::GetData(ID3D11Asynchronous* a, void* data, UINT size, UINT flags)
 {
     if (!a) return E_INVALIDARG;
     Query* q = static_cast<Query*>(static_cast<ID3D11Query*>(a));
     if (!q->ended) return S_FALSE;
-    if (q->endFence == ~0ull) { if (flags & D3D11_ASYNC_GETDATA_DONOTFLUSH) return S_FALSE; Submit(); }
+    if (q->endFence == ~0ull) { if ((flags & D3D11_ASYNC_GETDATA_DONOTFLUSH) && !WaitsForNothing(q)) return S_FALSE; if (deferred) return S_FALSE; Submit(); }
     if (dev->fence->GetCompletedValue() < q->endFence) return S_FALSE;
     if (data) {
         if (q->desc.Query == D3D11_QUERY_EVENT && size >= sizeof(BOOL)) { BOOL t = TRUE; memcpy(data, &t, sizeof t); }

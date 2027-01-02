@@ -4,6 +4,7 @@
 // code has run. The place in the import table is put back at once. Without f4rhi.dll, or in another version of the game, the game runs as it always did.
 #include <windows.h>
 #include <string.h>
+#include <stdio.h>
 
 static HMODULE g_self;
 static bool Beside(wchar_t (&p)[MAX_PATH + 32], const wchar_t* name)   // the full name of a file in this DLL's own folder
@@ -40,7 +41,10 @@ static void Put(Init f) { DWORD old; if (VirtualProtect(g_place, sizeof *g_place
 static int __cdecl Begin(void** first, void** last)
 {
     Put(g_initterm); wchar_t p[MAX_PATH + 32]; Next();   // (another mod's file is there from the start, as without us)
-    if (Beside(p, L"f4rhi.dll")) if (const HMODULE f4rhi = LoadLibraryW(p)) if (const auto hook = reinterpret_cast<int(__cdecl*)()>(GetProcAddress(f4rhi, "F4RHI_HookGame"))) if (hook()) SetProcessDPIAware();   // (screen sizes in real pixels: the game's own program does not ask for them)
+    if (Beside(p, L"f4rhi.dll") && GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
+        if (const HMODULE f4rhi = LoadLibraryW(p)) { if (const auto hook = reinterpret_cast<int(__cdecl*)()>(GetProcAddress(f4rhi, "F4RHI_HookGame"))) if (hook()) SetProcessDPIAware(); }   // (screen sizes in real pixels: the game's own program does not ask for them)
+        else { wchar_t t[360]; swprintf_s(t, L"Fallout 4 RT could not start: Windows could not load f4rhi.dll (error %lu). Another graphics mod in the game folder (d3d11.dll, dxgi.dll) or a virus scanner can be the cause.\n\nThe game now starts without ray tracing.", GetLastError()); MessageBoxW(nullptr, t, L"Fallout 4 RT", MB_ICONWARNING | MB_SETFOREGROUND); }
+    }
     return g_initterm(first, last);
 }
 static Init* Place()   // where the game's import table holds the address of _initterm_e
@@ -48,7 +52,7 @@ static Init* Place()   // where the game's import table holds the address of _in
     char* const exe = reinterpret_cast<char*>(GetModuleHandleW(nullptr)); const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(exe + reinterpret_cast<const IMAGE_DOS_HEADER*>(exe)->e_lfanew);
     const IMAGE_DATA_DIRECTORY& d = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT]; if (!d.VirtualAddress) return nullptr;
     for (const auto* i = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(exe + d.VirtualAddress); i->Name; ++i) {
-        if (_stricmp(exe + i->Name, "MSVCR110.dll") || !i->OriginalFirstThunk) continue;
+        if ((_stricmp(exe + i->Name, "MSVCR110.dll") && _stricmp(exe + i->Name, "api-ms-win-crt-runtime-l1-1-0.dll")) || !i->OriginalFirstThunk) continue;   // (1.10.163; 1.11.240)
         const auto* n = reinterpret_cast<const IMAGE_THUNK_DATA64*>(exe + i->OriginalFirstThunk); auto* a = reinterpret_cast<IMAGE_THUNK_DATA64*>(exe + i->FirstThunk);
         for (; n->u1.AddressOfData; ++n, ++a) if (!IMAGE_SNAP_BY_ORDINAL64(n->u1.Ordinal) && !strcmp(reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(exe + n->u1.AddressOfData)->Name, "_initterm_e")) return reinterpret_cast<Init*>(&a->u1.Function);
     }

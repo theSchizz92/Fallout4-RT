@@ -65,14 +65,14 @@ static_assert(sizeof(CellQueue) == 24, "BSTArray");
 static bool g_cellSteps = false, g_known = false;   // the settings were found and written; this is the game's executable
 static const CellQueue* Queues()   // [0] attach, [1] remove
 {
-    static char* const exe = (char*)GetModuleHandleA(nullptr); char* tes = *(char**)(exe + 0x5aa4288); char* grid = tes ? *(char**)(tes + 0x18) : nullptr;
+    static char* const exe = (char*)GetModuleHandleA(nullptr); char* tes = *(char**)(exe + RVA(0x5aa4288)); char* grid = tes ? *(char**)(tes + 0x18) : nullptr;
     return grid ? (const CellQueue*)(grid + 0x28) : nullptr;
 }
 static void CellSteps(unsigned bits)
 {
     static bool done = false; if (done) return; done = true;
     char* const exe = (char*)GetModuleHandleA(nullptr); bool good = false;
-    unsigned char* const attach = (unsigned char*)exe + 0x36d9b90; unsigned char* const remove = (unsigned char*)exe + 0x36d9ba8;
+    unsigned char* const attach = (unsigned char*)exe + RVA(0x36d9b90); unsigned char* const remove = (unsigned char*)exe + RVA(0x36d9ba8);
     __try { good = !strcmp(*(const char**)(attach + 8), "bProgressiveCellAttach:General") && !strcmp(*(const char**)(remove + 8), "bProgressiveCellDetach:General") && *attach <= 1 && *remove <= 1; } __except (EXCEPTION_EXECUTE_HANDLER) {}
     if (good) { if (bits & 1) *attach = 1; if (bits & 2) *remove = 1; g_known = true; g_cellSteps = (bits & 1) != 0; }
     Log("gameload: cells attached %s, removed %s (F4RHI_GAME_CELLSTEPS=%u)%s", bits & 1 ? "in three steps" : "whole", bits & 2 ? "in four steps" : "whole", bits, good ? "" : ": the game's settings were not found, nothing changed");
@@ -84,15 +84,15 @@ static void PostLoad(unsigned least)
 {
     static unsigned* setting = nullptr; static unsigned own = 0; static bool looked = false; char* const exe = (char*)GetModuleHandleA(nullptr);
     if (!looked) {
-        looked = true; bool good = false; unsigned* const v = (unsigned*)(exe + 0x384dce0);
-        __try { good = !strcmp(*(const char**)(exe + 0x384dce8), "iPostProcessMilliseconds:BackgroundLoad") && !strcmp(*(const char**)(exe + 0x36d9b98), "bProgressiveCellAttach:General"); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+        looked = true; bool good = false; unsigned* const v = (unsigned*)(exe + RVA(0x384dce0));
+        __try { good = !strcmp(*(const char**)(exe + RVA(0x384dce8)), "iPostProcessMilliseconds:BackgroundLoad") && !strcmp(*(const char**)(exe + RVA(0x36d9b98)), "bProgressiveCellAttach:General"); } __except (EXCEPTION_EXECUTE_HANDLER) {}
         if (good && *v > least && *v <= 100) { setting = v; own = *v; }
         Log("gameload: files read are handed to the world for at least %u ms a frame instead of %u (F4RHI_GAME_POSTLOAD)%s", least, good ? *v : 0, setting ? "" : ": not changed (the game's setting was not found, or is not more than that)");
     }
     if (!setting) return;
     static double last = 0, mean = 0, emptyAt = 0; static unsigned long long frames = 0, at[8] = {}; static double longest = 0;
     const double now = NowMs(), frame = now - last; last = now; unsigned ms = own;
-    const char* const io = *(char* const*)(exe + 0x5fff088); const unsigned waiting = io ? *(const volatile unsigned*)(io + 0x135c) : 0;   // IOManager (made once at start-up), PostProcessQueue.uiCount: read and waiting to be handed over
+    const char* const io = *(char* const*)(exe + RVA(0x5fff088)); const unsigned waiting = io ? *(const volatile unsigned*)(io + VER(0x135c, 0x13dc)) : 0;   // IOManager (made once at start-up), PostProcessQueue.uiCount: read and waiting to be handed over
     if (!waiting) emptyAt = now;
     if (!OnMainThread() || frame >= 25) { mean = 0; emptyAt = now; }   // the loading screen's thread presents, or the game is slow: the game's own figure
     else {
@@ -156,7 +156,7 @@ static void TexturePace(unsigned bytes)
 static void Shift(int stage)
 {
     if (stage == 0 && g_cellSteps) {   // the game is about to finish all queued cells whole, from the beginning: one that is part of the way in would be attached twice
-        const CellQueue* q = Queues(); int more = 3; auto step = (void(*)(void*, bool))((char*)GetModuleHandleA(nullptr) + 0x1d38e0);
+        const CellQueue* q = Queues(); int more = 3; auto step = reinterpret_cast<void (*)(void*, bool)>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + RVA(0x1d38e0));
         while (q && more-- && q[0].size && q[0].item[0].state) { step((char*)q - 0x28, false); static bool said = false; if (!said) { said = true; Log("gameload: a cell part of the way in was finished before the next shift"); } }
     }
     const double least = Cfg().shiftMs; if (!least) return;

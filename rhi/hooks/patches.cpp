@@ -1,6 +1,6 @@
 // What we do at the places of sites.txt, but for the lighting function (patches_light.inl) and the draw packets (patches_draw.inl).
 // From Afterglow (https://github.com/local-ai-demon/afterglow, plugin/, 30 December 2026; MIT, LICENSE-f4rhi.md), which made these hooks from this
-// project's changes to the game's source. Here: Fallout4.exe 1.10.163 alone, without Afterglow's own features, with what 1.4 changed since.
+// project's changes to the game's source, and for 1.11.240 (1 January 2027). Here: without Afterglow's own features, with what 1.4 changed since.
 // The comment of each group says why; the F4RHI_* functions are in rhi/.
 #include "patches.h"
 #include <math.h>
@@ -18,7 +18,7 @@ MID(PresentBarrier) { if (F4RHI_LoadFlags() & 1) c.Goto(AT(0x141d0b6aa)); }     
 // Jitter: ours in place of the game's for temporal upscaling
 WRAP(TemporalData, void, (char* state))
 {
-    const bool on = *(int*)(state + VER(0xa8, 0xac)) != 0 && *(int*)(state + VER(0xac, 0xb0)) == 0;
+    const bool on = *(int*)(state + VER(0xa8, 0xac)) != 0;   // (a menu may have the anti-aliasing left out, the offsets are 0 then: F4RHI_Jitter decides)
     o_TemporalData(state);
     if (on) F4RHI_Jitter((float*)(state + 4), (float*)(state + 8), *(unsigned*)(state + 0x78), *(unsigned*)(state + 0x7c));   // the size of the picture
 }
@@ -33,10 +33,11 @@ CALL(IdleLoadedCells, void*, (void* a, void* b, void* c, void* d))
 }
 MID(IdleAfterCells) { F4RHI_ReflexMark(1); }
 CALL(IdleDraw, void*, (void* a, float b, void* c, void* d)) { F4RHI_ReflexMark(2); return o_IdleDraw(a, b, c, d); }
+MID(IdleDrawMid) { F4RHI_ReflexMark(2); }      // (names of their own: 1.11.240 has that function within another, sites_240.txt)
 
 // Frame generation: the picture without the HUD
 static bool s_background;
-WRAP(DrawWorldAndUi, void, (bool background)) { s_background = background; o_DrawWorldAndUi(background); }
+WRAP(DrawWorldAndUi, void, (void* self, bool background)) { s_background = background; o_DrawWorldAndUi(self, background); }
 CALL(DrawUi, void*, (void* a, void* b, void* c, void* d)) { F4RHI_FgHudless(s_background ? 1 : 0); return o_DrawUi(a, b, c, d); }
 
 // Menus at full size over a world at the render scale
@@ -51,11 +52,11 @@ WRAP(MenuPrepasses, void, (char* self))
     o_MenuPrepasses(self);
     if (own) PipboyScale(2);
 }
-WRAP(TargetRatios, void, (char* self, void* b, void* c, void* d))
+WRAP(TargetRatios, void, (char* self, void* b, void* c, void* d, void* e))
 {
     unsigned& force = *(unsigned*)(self + VER(0xfb4, 0xfe8)); const unsigned was = force;        // "full resolution": not while the Pip-Boy keeps the render scale
-    if (was && PipboyScale(0)) { force = 0; o_TargetRatios(self, b, c, d); force = was; }
-    else o_TargetRatios(self, b, c, d);
+    if (was && PipboyScale(0)) { force = 0; o_TargetRatios(self, b, c, d, e); force = was; }
+    else o_TargetRatios(self, b, c, d, e);
 }
 
 // --- game speed and frame rate apart -----------------------------------------------------------------------------------------------------
@@ -148,6 +149,8 @@ static bool MipsReady(MipReader* self, MipStream* s, char* dest)   // done on ou
     self->current = at; s->currentChunk = i; return true;
 }
 WRAP(ReadMips, bool, (MipReader* self, MipStream* s, char* dest)) { return MipsReady(self, s, dest) || o_ReadMips(self, s, dest); }
+// 1.11.240: the reader is part of its caller there, which finds it in the stream itself (none: the read goes another way)
+WRAP(ReadMipsOf, bool, (MipStream* s, char* dest)) { MipReader* const self = *(MipReader**)s->state; return (self && MipsReady(self, s, dest)) || o_ReadMipsOf(s, dest); }
 static void TellReads(char* r)   // the requests of a list whose file data is there
 {
     const int n = VER(0, 8);
@@ -158,6 +161,8 @@ static void TellReads(char* r)   // the requests of a list whose file data is th
 MID(TextureQueue) { TellReads((char*)VER(c.rax, c.r13)); }
 CALL(TextureUnpack, void*, (void* a, char* request, void* c, void* d)) { TellReads(*(char**)(request + 0xb0)); return o_TextureUnpack(a, request, c, d); }
 CALL(TextureFree, void*, (void* heap, void* data, void* c, void* d)) { F4RHI_TexAheadDone(data); return o_TextureFree(heap, data, c, d); }
+MID(TextureUnpackMid) { TellReads((char*)c.r12); }
+MID(TextureFreeMid) { F4RHI_TexAheadDone(*(void**)(c.r13 + 0xe8)); }
 CALL(TextureUpload, void*, (void* a, void* b, void* c, void* d)) { F4RHI_GameTexPace(0); return o_TextureUpload(a, b, c, d); }
 MID(TextureUploadMips) { F4RHI_GameTexPace((unsigned)c.r15); }
 MID(TextureSwaps) { if (const unsigned limit = F4RHI_GameTexSwaps()) c.flags = (c.flags & ~1ull) | ((unsigned)VER(c.rdx, c.rcx) < limit ? 1 : 0); }   // (the game goes on while below)
@@ -339,6 +344,9 @@ MID(HdrMenuEnd) { HdrStage(2); }
 MID(ImagespaceBegin) { HdrStage(1); }     // the picture has its full size already: the effects work on whole targets
 MID(ImagespaceEnd) { HdrStage(2); }
 CALL(ImagespaceEnd2, void*, (void* a, void* b, void* c, void* d)) { void* r = o_ImagespaceEnd2(a, b, c, d); HdrStage(2); return r; }
+MID(ImagespaceBegin2) { HdrStage(1); }    // (1.11.240 has the function twice, once within another)
+MID(ImagespaceEndB) { HdrStage(2); }
+CALL(ImagespaceEnd2B, void*, (void* a, void* b, void* c, void* d)) { void* r = o_ImagespaceEnd2B(a, b, c, d); HdrStage(2); return r; }
 MID(PreUi) { F4RHI_SunGodrays(1, Renderer(), Targets()); }
 MID(PreUiEnd) { HdrStage(0); }
 static unsigned s_taaSource, s_taaDest;
@@ -351,6 +359,12 @@ CALL(FlareColours, int, (void* to, size_t room, const float* from, size_t size))
     if (size == sizeof scaled && F4RHI_FlareScale(Targets(), ratio)) { memcpy(scaled, from, sizeof scaled); for (int i = 0; i < 64; i += 4) { scaled[i] *= ratio[0]; scaled[i + 1] *= ratio[1]; } from = scaled; }
     return o_FlareColours(to, room, from, size);
 }
+MID(FlareColoursMid)
+{
+    float ratio[2]; if (!F4RHI_FlareScale(Targets(), ratio)) return;
+    float* to = (float*)c.rcx; memcpy(to, (const float*)(g_exe + 0x3e5f130), 256); for (int i = 0; i < 64; i += 4) { to[i] *= ratio[0]; to[i + 1] *= ratio[1]; }
+    c.Goto(0x1421c2dc7);
+}
 // Lamps on water. The game asks whether the shader has a constant for the number of lamps; none has, so their places and colours were never
 // written and the water was lit with what another draw had left there. Asked for instead: the constant with the places
 MID(WaterLamps) { c.Goto(*(unsigned char*)(VER(c.rdx, c.rcx) + 0x68) == 0xff ? AT(0x14288d58e) : AT(0x14288d3f7)); }
@@ -361,16 +375,25 @@ MID(WaterLamp)   // a lamp that does not light water: black, at a radius that di
     float* place = (float*)(c.rbp - 8); place[0] = place[1] = place[2] = 0.0f; place[3] = 1.0f; memset((char*)c.r9 + c.rbp - 8, 0, 16);
     c.Goto(AT(0x14288d563));
 }
+MID(WaterLampMid)
+{
+    const char* lamp = (const char*)c.rbp; if (lamp[0x176] && *(void* const*)(lamp + 0xb8)) return;
+    const uint64_t at = ((unsigned)c.rsi - 1) * 16ull; float* place = (float*)(c.r13 + at); place[0] = place[1] = place[2] = 0.0f; place[3] = 1.0f; memset(c.sp<char*>(0x38) + at, 0, 16);
+    c.Goto(AT(0x14288d563));
+}
 // --- the table ---------------------------------------------------------------------------------------------------------------------------
 #include "patches_light.inl"
 #include "patches_draw.inl"
 
-// The list of places
+// The two lists of places: that of the version that runs is used
 #define CALLSITE(n, g, rva)
 #define IMM(n, g, rva, size, from, to)
 #define WRAPSITE(n, g, rva, size, crc, ...) static const unsigned char k_##n[] = { __VA_ARGS__, 0 };
 #define MIDSITE WRAPSITE
 #include "sites.inc"
+#undef WRAPSITE
+#define WRAPSITE(n, g, rva, size, crc, ...) static const unsigned char k240_##n[] = { __VA_ARGS__, 0 };
+#include "sites_240.inc"
 #undef WRAPSITE
 #undef MIDSITE
 #undef CALLSITE
@@ -382,27 +405,47 @@ MID(WaterLamp)   // a lamp that does not light water: black, at a radius that di
 static const HookSite kSites[] = {
 #include "sites.inc"
 };
+#undef WRAPSITE
+#undef MIDSITE
+#define WRAPSITE(n, g, rva, size, crc, ...) { kWrap, #n, g, rva, size, crc, k240_##n, (void*)h_##n, (void**)&o_##n },
+#define MIDSITE(n, g, rva, size, crc, ...) { kMid, #n, g, rva, size, crc, k240_##n, (void*)h_##n, nullptr },
+static const HookSite kSites240[] = {
+#include "sites_240.inc"
+};
 
 // High FPS Physics Fix (an F4SE plugin) keeps the game's speed apart from the frame rate as well. Both at once would correct everything twice: with it
 // the game's timing is left to it. Its file is looked for too, for it may be started after us. (Afterglow does the same)
-static bool PhysicsFix()
+static bool Plugin(const char* file)
 {
-    if (GetModuleHandleA("HighFPSPhysicsFix.dll")) return true; if (!GetModuleHandleA("f4se_1_10_163.dll")) return false;
+    if (!GetModuleHandleA(VER("f4se_1_10_163.dll", "f4se_1_11_240.dll"))) return false; if (GetModuleHandleA(file)) return true;
     char p[MAX_PATH + 48]; const DWORD n = GetModuleFileNameA(nullptr, p, MAX_PATH); char* const at = n && n < MAX_PATH ? strrchr(p, '\\') : nullptr; if (!at) return false;
-    strcpy_s(at + 1, sizeof p - (at + 1 - p), "Data\\F4SE\\Plugins\\HighFPSPhysicsFix.dll"); return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
+    strcpy_s(at + 1, sizeof p - (at + 1 - p), "Data\\F4SE\\Plugins\\"); strcat_s(p, file); return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
 }
+static bool PhysicsFix() { return GetModuleHandleA("HighFPSPhysicsFix.dll") || Plugin("HighFPSPhysicsFix.dll"); }
 
-// For the loader (rhi\loader): called once, before any of the game's own code has run. 1: the hooks are in place; 0: this is not the unchanged 1.10.163
+// For the loader (rhi\loader): called once, before any of the game's own code has run. 1: the hooks are in place; 0: this is not the unchanged 1.10.163 or 1.11.240
 // (another version, or a program built from the source, which has all this in it), or the memory could not be written: nothing was changed
 extern "C" __declspec(dllexport) int __cdecl F4RHI_HookGame(void)
 {
     char* exe = (char*)GetModuleHandleA(nullptr); const auto* nt = (const IMAGE_NT_HEADERS64*)(exe + ((const IMAGE_DOS_HEADER*)exe)->e_lfanew);
-    if (nt->FileHeader.TimeDateStamp != 0x5ddc40fa) { HookLog("hooks: this is not Fallout4.exe 1.10.163 (time stamp %08x): nothing is changed in it", nt->FileHeader.TimeDateStamp); return 0; }
+    if (!GameNew() && nt->FileHeader.TimeDateStamp != 0x5ddc40fa) { HookLog("hooks: this is neither Fallout4.exe 1.10.163 nor 1.11.240 (time stamp %08x): nothing is changed in it", nt->FileHeader.TimeDateStamp); return 0; }
     for (const auto *s = IMAGE_FIRST_SECTION(nt), *e = s + nt->FileHeader.NumberOfSections; s != e; ++s) if (!memcmp(s->Name, ".f4", 3)) { HookLog("hooks: a program built from the source: it has the changes in it"); return 0; }
-    if (GetModuleHandleA("f4se_1_10_163.dll")) HookLog("compatibility: started by the script extender (F4SE)");
+    HookLog("game: Fallout4.exe %s", VER("1.10.163", "1.11.240"));
+    if (GetModuleHandleA(VER("f4se_1_10_163.dll", "f4se_1_11_240.dll"))) HookLog("compatibility: started by the script extender (F4SE)");
+    static const char* const graphics[] = { "d3d11.dll", "dxgi.dll", "d3d12.dll" };
+    for (const char* n : graphics) {   // ENB, ReShade and the like bring one of these and are loaded by the game in place of Windows' own
+        char at[MAX_PATH] = "", own[MAX_PATH] = ""; const HMODULE m = GetModuleHandleA(n); if (!m || !GetModuleFileNameA(m, at, MAX_PATH) || !GetSystemDirectoryA(own, MAX_PATH)) continue;
+        if (_strnicmp(at, own, strlen(own))) HookLog("compatibility: %s is not Windows' own but %s: another graphics mod (ENB, ReShade, DXVK), which can be without effect or in the way beside the renderer", n, at);
+    }
     if (PhysicsFix()) { HooksLeaveOut("frametime"); HookLog("compatibility: High FPS Physics Fix is installed: the game's timing is left to it"); }
-    g_exe = exe; if (HooksInstall(kSites, sizeof kSites / sizeof *kSites)) return 1;
-    char quiet[8]; if (!GetEnvironmentVariableA("F4RHI_BACKGROUND", quiet, sizeof quiet)) MessageBoxA(nullptr, "Fallout 4 RT could not start: this Fallout4.exe is not the usual one of version 1.10.163, or another mod changed it first. The game now starts without ray tracing.\n\nThe file f4rhi.log in the game folder has the details.", "Fallout 4 RT", MB_ICONWARNING | MB_SETFOREGROUND);
+    char quiet[8]; const bool tell = !GetEnvironmentVariableA("F4RHI_BACKGROUND", quiet, sizeof quiet);
+    if (Plugin("Upscaling.dll")) {   // (an F4SE plugin that brings DLSS and FSR into the game: with it and ours the picture is made smaller and enlarged twice, and only its upper left part is seen)
+        HookLog("compatibility: the mod Upscaling (Data\\F4SE\\Plugins\\Upscaling.dll) does the same work as the renderer's own DLSS, FSR and XeSS; both at once give a wrong picture: the renderer does not start");
+        if (tell) MessageBoxA(nullptr, "The mod \"Upscaling\" (Upscaling.dll) and Fallout 4 RT cannot run together: both change the resolution the game is drawn at.\n\nFallout 4 RT has DLSS, FSR and XeSS built in, so the mod is not needed. Turn it off in your mod manager, then start the game again.\n\nThe game now starts without ray tracing.", "Fallout 4 RT", MB_ICONWARNING | MB_SETFOREGROUND);
+        return 0;
+    }
+    g_exe = exe; if (GameNew() ? HooksInstall(kSites240, sizeof kSites240 / sizeof *kSites240) : HooksInstall(kSites, sizeof kSites / sizeof *kSites)) return 1;
+    if (tell) MessageBoxA(nullptr, "Fallout 4 RT could not start: this Fallout4.exe is not the usual one of version 1.10.163 or 1.11.240, or another mod changed it first. The game now starts without ray tracing.\n\nThe file f4rhi.log in the game folder has the details.", "Fallout 4 RT", MB_ICONWARNING | MB_SETFOREGROUND);
     g_exe = nullptr; return 0;
 }
 extern "C" __declspec(dllexport) void __cdecl F4RHI_HookCheck(const char* when) { if (g_exe) HooksLookForOthers(when); }

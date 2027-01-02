@@ -98,7 +98,7 @@ bool HooksInstall(const HookSite* sites, int count)
         HookLog("compatibility: %s (0x%llx) was changed by something else (%02x %02x %02x %02x %02x); '%s' is left out", sites[i].name, Name(sites[i]), at[0], at[1], at[2], at[3], at[4], sites[i].group);
         if (HookGroupOn(sites[i].group) && g_offCount < 64) g_off[g_offCount++] = sites[i].group;
     }
-    if (!g_only && !HookGroupOn("device")) { HookLog("hooks: the places the renderer cannot do without are not as in 1.10.163: nothing was changed"); return false; }
+    if (!g_only && !HookGroupOn("device")) { HookLog("hooks: the places the renderer cannot do without are not as expected: nothing was changed"); return false; }
     Emit e{ g_near }; int on = 0, chained = 0;
     static unsigned char* stubs[256];
     for (int i = 0; i < count; ++i) {

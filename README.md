@@ -1,15 +1,13 @@
+# You don't have to downgrade Fallout 4 any more
+
+**Version 2.0.0 runs in the newest Fallout 4 from Steam (version 1.11.240), just as Steam installs it.** Ray tracing, DLSS, FSR, XeSS, HDR and the script extender (F4SE) all
+work there. You need no older version of the game and no downgrade tool. The same download runs in version 1.10.163 as well.
+
 ## Download and install
 
-You need **Fallout 4 for PC, version 1.10.163**. The newer versions that Steam installs today do not work, but the old release can be downloaded from Steam using Steam's Console. Use this guide to help: https://forums.nexusmods.com/topic/13494967-downgrading-fallout-4-from-1109840-to-1101630-steam/  
+You need Fallout 4 for PC from Steam: **version 1.11.240**, which Steam installs today, **or version 1.10.163**. No other version works. The setup shows which one you have. For ray tracing you need a GeForce RTX, a Radeon RX 6000 or newer, or an Intel Arc GPU.
 
-Did you go back to 1.10.163 with a downgrade tool? Then look at `Data\Fallout4 - Shaders.ba2`: right-click, Properties, "Size". It has to be **12,795,022 bytes**. Some tools leave
-the newer file there, and the setup cannot use it; take that one file from the 1.10.163 download of the guide and replace the newer Shaders.ba2 with it. Don't use Steam's "Verify integrity of game files": it installs the
-newest version of the game again.
-
-For ray tracing you need a GeForce RTX, a
-Radeon RX 6000 or newer, or an Intel Arc GPU.
-
-1. Open the [releases page](https://github.com/theSchizz92/Fallout4-RT/releases) and download `Fallout4-RT-1.4.5.zip`.
+1. Open the [newest release](https://github.com/theSchizz92/Fallout4-RT/releases/latest) and download `Fallout4-RT-2.0.0.zip`.
 2. Unpack the zip file (right-click, "Extract All").
 3. Close Fallout 4 and double-click `Install.cmd` in the unpacked folder.
 4. Check the game folder and click "Install". It takes one to two minutes.
@@ -17,14 +15,31 @@ Radeon RX 6000 or newer, or an Intel Arc GPU.
 
 To take it out again, double-click `Install.cmd` and click "Remove".
 
+- **Coming from 1.4.5 or older:** start the new `Install.cmd` and click "Install". Your settings stay.
+- **Steam has updated your game?** Start `Install.cmd` again and click "Install": the shaders have to be made for the new version. The game tells you when that is needed.
+- **You start the game from a mod manager or a mod list that has its own copy of the game?** Choose the folder of that copy in the setup, not the one in Steam.
+
 Your `Fallout4.exe`, your saves and the game's settings are not changed. The download has nothing of the game in it: the shaders are made
-on your PC, from your own copy. If something is wrong, look at `f4rhi.log` in the game folder and open an [issue](https://github.com/theSchizz92/Fallout4-RT/issues).
+on your PC, from your own copy.
+
+**2.0.0 is new.** We played and measured it on one PC with a GeForce RTX 5090. If something is wrong on yours, open an [issue](https://github.com/theSchizz92/Fallout4-RT/issues) and attach `f4rhi.log` from the
+game folder. In 1.10.163 you can go back to [1.4.5](https://github.com/theSchizz92/Fallout4-RT/releases/tag/v1.4.5) at any time.
+
+### If you stay on 1.10.163
+
+Some mods still need the older version, and it goes on working here. Steam's console can download it:
+[this guide](https://forums.nexusmods.com/topic/13494967-downgrading-fallout-4-from-1109840-to-1101630-steam/) shows how. Put all the downloaded parts together in one game folder.
+
+Did you use a downgrade tool? Then look at `Data\Fallout4 - Shaders.ba2`: right-click, Properties, "Size". It has to be **12,795,022 bytes**. Some tools leave
+the newer file there, and the setup cannot use it; take that one file from the 1.10.163 download of the guide. Don't use Steam's "Verify integrity of game files": it installs the
+newest version of the game again.
 
 ## Versions
 
 | Branch | What it is |
 |---|---|
-| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **the current version, this page: 1.4.5, 1/1/2027.** New fixes go here. [Release notes](docs/release/RELEASE_NOTES_1.4.md) |
+| [`f4rhi-2.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0) | **the current version, this page: 2.0.0, January 2027.** Runs in Fallout 4 1.11.240 and 1.10.163. New fixes go here. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-2.0/docs/release/RELEASE_NOTES_2.0.md) |
+| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **outdated, no more fixes.** Everything in it is in 2.0. Its last version is 1.4.5, for 1.10.163 only. [Release notes](docs/release/RELEASE_NOTES_1.4.md) |
 | [`f4rhi-1.3`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.3) | **outdated, no more fixes.** Everything in it is in 1.4. [Release notes](docs/release/RELEASE_NOTES_1.3.md) |
 | [`fallout-classic`](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic) | Fallout 4 played like the first two Fallouts, on top of version 1.2. It gets fixes of its own |
 | [`f4rhi-1.2`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.2) | **outdated, no more fixes.** No metal, and all our settings as rows in the game's own list. [Release notes](docs/release/RELEASE_NOTES_1.2.md) |
@@ -33,7 +48,7 @@ on your PC, from your own copy. If something is wrong, look at `f4rhi.log` in th
 Which one do you have? The first line of `f4rhi.log` in the game folder says it, and so does the top of the options window (F10).
 No number there means older than 1.4.
 
-# Fallout 4 (PC 1.10.163) on Direct3D 12 with ray tracing
+# Fallout 4 on Direct3D 12 with ray tracing
 [![Fallout 4: original vs ray traced, side by side](https://img.youtube.com/vi/oBPw-cGcO2I/maxresdefault.jpg)](https://youtu.be/oBPw-cGcO2I)
 
 
@@ -53,6 +68,18 @@ out in Direct3D 12 by a module of our own (`f4rhi.dll`, source in `rhi\`), and o
 - fixes for running above 60 frames a second and under a render scale (timer, loading screens, Pip-Boy, pause menu,
   VATS, sun glare);
 - our settings in a window of their own, opened from the game's Settings > Display or with F10.
+
+### New in 2.0.0
+
+- **Runs in the newest Fallout 4 from Steam (1.11.240).** No downgrade. It is about 1.5 % slower there than in 1.10.163: 8.59 against 8.46 ms a frame (nine places, 4K, DLSS Quality, RTX 5090).
+- **Works with the newest script extender, F4SE 0.7.9**, and with F4SE 0.6.23 for 1.10.163. Ten F4SE plugins are tried. The mod "Upscaling" cannot run together with ours; a message says so.
+- **Reflections and distance fog look the same in every DLSS, FSR and XeSS mode.** In 1.10.163, fog became brighter and puddles mirrored the wrong part of the sky at lower modes.
+- **Heat above fires stays above the fire** with "Upscale before effects" on.
+- **No speckles behind workbenches and the pause menu.**
+- **HDR has a brightness slider**, in percent, and it works while you play.
+- **The game starts when another graphics mod, such as ENB, has its own `d3d11.dll` in the game folder.** Before, Windows stopped with an error.
+
+Every change with its figures, how sure we are of each, and what is not tested yet: [release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-2.0/docs/release/RELEASE_NOTES_2.0.md).
 
 ### New in 1.4.5
 
@@ -121,7 +148,7 @@ on their Radeon cards and sent logs and videos.
 - **HDR has a switch**: "HDR output" on the page "Picture". It is on, and does something only while HDR is on in Windows.
 - A frame counter for the top left corner. It's off; the window's page "Performance" has the switch.
 
-The release notes have the details: [1.4](docs/release/RELEASE_NOTES_1.4.md), with every row of the window, and [1.3](docs/release/RELEASE_NOTES_1.3.md).
+The release notes have the details: [2.0](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-2.0/docs/release/RELEASE_NOTES_2.0.md), [1.4](docs/release/RELEASE_NOTES_1.4.md), with every row of the window, and [1.3](docs/release/RELEASE_NOTES_1.3.md).
 Version 1.2 brought steadier frames, FSR and XeSS, the original's colours and sunbeams in ground fog: see
 [its notes](docs/release/RELEASE_NOTES_1.2.md).
 
@@ -147,7 +174,8 @@ will give different figures: see the [system requirements](docs/port/system_requ
 ## Questions that come up
 
 - **Is there a download?** Yes, since 1.4.1: see "Download and install" above. You can still build it yourself ("Build" below).
-- **Does it work with the newest Fallout 4 from Steam?** No. It needs version 1.10.163. The setup tells you which version it found.
+- **Does it work with the newest Fallout 4 from Steam?** Yes, since 2.0.0: version 1.11.240, without a downgrade. 1.10.163 works as well. Every other version is refused by the setup, which tells you the version it found and changes nothing.
+- **Will it still run after the next update of the game?** Not by itself. Each version of the game has to be added by hand; until then the game starts without ray tracing and says so. Set Fallout 4 in Steam to "Only update this game when I launch it", and look here before you start it after an update.
 - **Does it run on AMD or Intel cards?** On AMD, yes: [StarMrGamer](https://github.com/theSchizz92/Fallout4-RT/pull/4) runs version 1.2 on a
   Radeon RX 7800 XT under Linux (Proton) with FSR 4, and wrote the change that makes the ray tracing two to three times as fast there. With it
   they measured 12 to 16 ms a frame at 2560 x 1440, FSR Quality. It is in this version. Under Windows two players run it on a
@@ -157,7 +185,7 @@ will give different figures: see the [system requirements](docs/port/system_requ
   "1 in 4" if you use metal reflections. Ray tracing needs DirectX Raytracing 1.1 (Radeon RX 6000 or newer, Intel Arc). Reports are welcome as an issue, with `f4rhi.log`;
   read the log first, it contains folder names.
 - **Do mods work?** Ordinary ones (models, textures, plugins) load as before; only a few have been tried. The script extender (F4SE) works
-  with the download since 1.4.3: start the game with `f4se_loader.exe`. With an executable you built yourself it is not expected to work, because that one is a different program.
+  with the download: F4SE 0.7.9 in version 1.11.240, F4SE 0.6.23 in 1.10.163. Start the game with `f4se_loader.exe`. The mod "Upscaling" cannot run together with this one. With an executable you built yourself it is not expected to work, because that one is a different program.
 
 ## About this tree
 
@@ -193,7 +221,7 @@ lists every path).
 
 ## What you need to build it yourself
 
-To play, use the download at the top. Nothing in this list is in this tree; each is obtained from its owner under its own licence.
+To play, use the download at the top. Building your own executable works with 1.10.163 only; the module by itself (`f4rhi.dll`) is the same for both versions. Nothing in this list is in this tree; each is obtained from its owner under its own licence.
 
 | What | Where from | Where it goes |
 |---|---|---|
@@ -347,7 +375,8 @@ need an NVIDIA card; some need files made from your game data in `.local\`.
   grants no rights in Fallout 4, its code, its data, the libraries linked into it, or any trademark.
 - `third_party\zlib-1.2.7`: the zlib licence.
 - `rhi\hooks\` is from [Afterglow](https://github.com/local-ai-demon/afterglow) by local-ai-demon, who turned this project's changes to the game's source into
-  changes of the running game (MIT). The idea of a setup program came from [jakeypiez](https://github.com/jakeypiez).
+  changes of the running game (MIT). Afterglow was also first to run on the newest version of the game, and its work for 1.11.240 (the table of addresses, the
+  places of the hooks, the layout of the lighting constants) is the base of this project's. The idea of a setup program came from [jakeypiez](https://github.com/jakeypiez).
 - In the download: NVIDIA's DLSS files, AMD's FidelityFX files, Intel's XeSS file, Python and Microsoft's shader compiler, each under its owner's licence
   (`LICENCES.txt` in the zip file). (C) NVIDIA Corporation; (C) Advanced Micro Devices, Inc.; (C) Intel Corporation. NVIDIA, GeForce RTX and NVIDIA DLSS are trademarks of NVIDIA Corporation.
 - The SDKs of NVIDIA, AMD and Intel, Microsoft's compilers and SDKs, f4_decomp_exe: not in this tree; theirs.

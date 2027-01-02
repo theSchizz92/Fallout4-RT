@@ -70,7 +70,7 @@ static void ResolveNow(UINT64 frame, bool atMark)
                    dd.Format == DXGI_FORMAT_R32_TYPELESS || dd.Format == DXGI_FORMAT_D32_FLOAT ? DXGI_FORMAT_R32_FLOAT :
                    dd.Format == DXGI_FORMAT_R32G8X24_TYPELESS || dd.Format == DXGI_FORMAT_D32_FLOAT_S8X24_UINT ? DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS : DXGI_FORMAT_UNKNOWN;
     if (a.viewFormat == DXGI_FORMAT_UNKNOWN) { static bool said = false; if (!said) { said = true; Log("cull: depth format %d is not one the test reads; nothing is hidden", (int)dd.Format); } ++nNoDepth; return; }
-    a.width = (unsigned)floorf((float)dd.Width * g_renderRatio[0]); a.height = (unsigned)floorf((float)dd.Height * g_renderRatio[1]);   // the engine's dynamic resolution: the top-left part
+    a.width = Drawn(dd.Width, g_renderRatio[0]); a.height = Drawn(dd.Height, g_renderRatio[1]);   // the engine's dynamic resolution: the top-left part
     float m[16]; for (int r = 0; r < 4; ++r) for (int k = 0; k < 4; ++k) m[r * 4 + k] = reading == 1 ? cam.viewProj[r * 4 + k] : cam.viewProj[k * 4 + r];
     a.worldToClip = m; memcpy(a.posAdjust, cam.posAdjust, 12); a.depthOffset = GameDepthMin(); a.depthScale = 1.0f - a.depthOffset;
     if (f4cull::Resolve(a)) { if (atMark) ++nAtMark; else ++nAtPresent; }
@@ -85,7 +85,7 @@ static void CullFrame(void* rendererData, void* renderTargetManager)
         static char cmds[64][48]; static unsigned next = 0; char* cmd = cmds[next++ & 63];   // the console queues the pointer: the text must outlive this call
         double t = turn.secs > 0 ? (NowMs() - turn.t0) / (turn.secs * 1000.0) : 1; if (t >= 1) { t = 1; turn.on = false; }
         sprintf_s(cmd, 48, "player.setangle z %.3f", turn.from + (turn.to - turn.from) * (float)t);
-        reinterpret_cast<void (*)(const char*)>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + 0x125b4a0)(cmd);
+        reinterpret_cast<void (*)(const char*)>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + RVA(0x125b4a0))(cmd);
     }
     if (!inited || !OnMainThread()) return;
     const UINT64 frame = g_presentIndex - 1;

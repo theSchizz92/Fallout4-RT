@@ -2,8 +2,8 @@
 // add the environment (cube map) term: every id with technique bit 0x20 outside the decal ids (0x1000).
 // One source, one build per original shader; rhi/lighting/composite_variants.tsv lists the ids and their defines.
 // The plain composites (0x8 and its kin, drawn first when screen reflections or wetness are on) are built as well since metal
-// is told apart (DC_PLAIN, metal.hlsli). The others without the cube map (fog only, decals) need no replacement: they contain
-// nothing that depends on the lighting model.
+// is told apart (DC_PLAIN, metal.hlsli), and those with the fog and without the cube map for the place on the screen (see `view` in main): apart
+// from that they are as the game has them. The decals (0x1000) need no replacement: nothing in them depends on the lighting model.
 //
 // Same signature as the originals (SV_Position in, SV_Target0 out) and a subset of their bindings.
 //
@@ -19,6 +19,8 @@
 //   DC_EXTRA         second pair of light targets t11 (diffuse) and t12 (specular), the tiled lights  (0x10000)
 //   DC_ALPHA_ONE     alpha 1                                                                           (0x100000)
 //   DC_PLAIN         no environment term                                                               (without 0x20)
+//   DC_FOG_ONLY      the fog's colour, and its amount as alpha (blended over the picture)               (0x40 without 0x8 and 0x20)
+//   DC_NO_MATERIAL   material ids 2 and 3 get the fog as well                                           (0x8000)
 //   DC_WET           skin (material id 5): only albedo times diffuse light, the rest comes with DC_SSS  (0x80)
 //
 // What the game computes (DF_MODEL 0), per pixel:
@@ -52,9 +54,13 @@
 #include "ggx_brdf.hlsl"
 #include "metal.hlsli"
 #if DF_MODEL != 0
-cbuffer Tuning : register(b11) { float4 tuning[3]; }   // the module's own (N11_SetTuning): [1] metal.hlsli's knobs, [2].x 1: show how much metal every pixel is (tests)
+cbuffer Tuning : register(b11) { float4 tuning[3]; }   // the module's own (N11_SetTuning): [1] metal.hlsli's knobs, [2].x 1: show how much metal every pixel is (tests), y 1: the game is 1.11.240, zw: the whole view over the part of it that is drawn, 0: all of it
 #endif
 
+#if defined(DC_FOG_ONLY)
+#define DC_FOG 1
+#define DC_PLAIN 1
+#endif
 #if defined(DC_SSR) || defined(DC_SSS)
 #define DC_SCENE 1              // the lit colour comes from t10
 #endif
@@ -62,11 +68,17 @@ cbuffer Tuning : register(b11) { float4 tuning[3]; }   // the module's own (N11_
 #define DC_LIGHT_SUM 1          // reads specular t4 and emissive t6
 #endif
 
-#if defined(DC_FOG)
+// DF_AE: the constants as 1.11.240 lays them out (found by Afterglow, https://github.com/local-ai-demon/afterglow; MIT, LICENSE-f4rhi.md)
+#if defined(DF_AE)
+cbuffer PerGeometry : register(b2) { float4 c2[6]; }
+#elif defined(DC_FOG)
 cbuffer PerGeometry : register(b2) { float4 c2[3]; }
-cbuffer PerFrame : register(b12) { float4 c12[47]; }
 #else
 cbuffer PerGeometry : register(b2) { float4 c2[1]; }
+#endif
+#if defined(DC_FOG)
+cbuffer PerFrame : register(b12) { float4 c12[47]; }
+#else
 cbuffer PerFrame : register(b12) { float4 c12[31]; }
 #endif
 #if defined(DC_SSR)
@@ -80,7 +92,10 @@ cbuffer PerTechnique : register(b0) { float4 c0[1]; }
 Texture2D<float4> tAlbedo : register(t0);        // RT 26
 SamplerState s0 : register(s0);
 #endif
-#if !defined(DC_PLAIN) || DF_MODEL != 0
+#if DF_MODEL != 0 && defined(DC_ALBEDO) && !(defined(DC_PLAIN) && defined(DC_FOG))
+#define DC_METAL 1              // metal is told apart here
+#endif
+#if !defined(DC_PLAIN) || DF_MODEL != 0 || defined(DC_FOG)
 Texture2D<float4> tNormal : register(t1);        // RT 27
 Texture2D<float4> tDepth : register(t7);
 SamplerState s1 : register(s1);
@@ -179,7 +194,7 @@ float3 MetalEnvWeight(MetalPixel metal, float4 material, float scale, float NV) 
 
 #if defined(DC_FOG)
 // The game's fog, blended over `lit`. P = view-space position.
-float3 Fog(float3 lit, float3 P)
+float4 FogOf(float3 lit, float3 P)   // the fog's colour and how much of it there is
 {
     float height = dot(c12[14], float4(P, 1.0)) + c12[35].z;
     float distanceSquared = dot(P, P);
@@ -202,8 +217,9 @@ float3 Fog(float3 lit, float3 P)
         float lum = dot(lit, 0.333333);
         colour = lerp(colour, lum, lum);
     }
-    return lerp(lit, colour, fog);
+    return float4(colour, fog);
 }
+float3 Fog(float3 lit, float3 P) { const float4 f = FogOf(lit, P); return lerp(lit, f.xyz, f.w); }
 #endif
 
 #if defined(DC_SSS)
@@ -223,6 +239,9 @@ float3 SkinBlur(float2 uv, float3 centre, bool firstPerson)
     [unroll] for (int i = 0; i < 10; ++i)
     {
         float2 at = uv + step * kSssOffset[i];
+#if defined(DF_AE) && DF_MODEL != 0
+        at = min(at, rcp(c2[0].zw) - 0.5 * c2[0].xy);      // not past the part of the targets in use
+#endif
         float3 tap = centre;
         if (IsMaterial(tMaterial.SampleLevel(s3, at, 0).w, 5.0))
         {
@@ -245,6 +264,11 @@ float4 main(float4 svPosition : SV_Position
             ) : SV_Target
 {
     float2 uv = svPosition.xy * c2[0].xy;
+#if defined(DF_AE) && (defined(DC_SSR) || defined(DC_AO))
+    const float2 uvInside = min(uv, c2[5].xy);   // the targets read with a filter: not past the part in use
+#else
+    const float2 uvInside = uv;
+#endif
     float4 material = tMaterial.SampleLevel(s3, uv, 0);
     float3 diffuse = tDiffuse.SampleLevel(s5, uv, 0).xyz;
 #if defined(DC_EXTRA)
@@ -252,13 +276,27 @@ float4 main(float4 svPosition : SV_Position
 #endif
     diffuse *= 3.0;
 
-#if !defined(DC_PLAIN) || DF_MODEL != 0
+#if !defined(DC_PLAIN) || DF_MODEL != 0 || defined(DC_FOG)
     // view-space position from the split depth range (first person 0..0.01, world 0.01..1)
     float depth = tDepth.SampleLevel(s7, uv, 0).x;
     bool firstPerson = depth <= 0.01;
     float4 ndc;
-    ndc.x = uv.x * 2.0 - 1.0;
-    ndc.y = (1.0 - svPosition.y * c2[0].y) * 2.0 - 1.0;
+#if defined(DF_AE)
+    ndc.x = uv.x * c2[0].z * 2.0 - 1.0;   // 1.11.240: uv is in the part of the targets in use, zw takes it back to the whole view
+    ndc.y = (1.0 - uv.y * c2[0].w) * 2.0 - 1.0;
+#else
+#if defined(DC_PLAIN) && DF_MODEL != 0
+    const float2 view = tuning[2].y > 0.0 ? uv * c2[0].zw : svPosition.xy * c2[0].xy * max(tuning[2].zw, 1.0);   // (one build for both versions: see DF_AE)
+#elif DF_MODEL != 0
+    // 1.10.163 takes the place on the screen from the whole target, also when only a part of it is drawn (an upscaler): every view direction, and with it the
+    // part of the cube map a surface reflects and the distance the fog is given, was wrong, the more so the further right and down. (1.11.240 has this right.)
+    const float2 view = svPosition.xy * c2[0].xy * max(tuning[2].zw, 1.0);
+#else
+    const float2 view = svPosition.xy * c2[0].xy;
+#endif
+    ndc.x = view.x * 2.0 - 1.0;
+    ndc.y = (1.0 - view.y) * 2.0 - 1.0;
+#endif
     ndc.w = 1.0;
     float4 m0, m1, m2, m3;
     if (firstPerson) { ndc.z = depth * 100.0; m0 = c12[24]; m1 = c12[25]; m2 = c12[26]; m3 = c12[27]; }
@@ -280,7 +318,7 @@ float4 main(float4 svPosition : SV_Position
         NV = dot(float3(e0 * sqrt(1.0 - f0 * 0.25), f0 * 0.5 - 1.0), normalize(-P));
     }
 #endif
-#if DF_MODEL != 0 && defined(DC_ALBEDO)
+#if defined(DC_METAL)
     float4 albedo = tAlbedo.SampleLevel(s0, uv, 0);
     MetalPixel metal = MetalOf(albedo, material.x, material.y, tuning[1]);
     albedo.xyz *= MetalKept(metal, tuning[1]);
@@ -305,18 +343,18 @@ float4 main(float4 svPosition : SV_Position
     }
 #if defined(DC_SSR)
     {
-        float4 hit = tReflection.Sample(s14, uv);
+        float4 hit = tReflection.Sample(s14, uvInside);
         env = lerp(env, hit.xyz * c0[1].x, min(hit.w * c0[2].z, 1.0));
     }
 #endif
     float3 envWeight = EnvWeight(material, scale, NV);
-#if DF_MODEL != 0 && defined(DC_ALBEDO)
+#if defined(DC_METAL)
     if (metal.amount > 0.0) envWeight = MetalEnvWeight(metal, material, scale, NV);
 #endif
     float3 reflection = env * envWeight * diffuse;
 #endif
 
-#if defined(DC_FOG)
+#if defined(DC_FOG) && !defined(DC_NO_MATERIAL)
     if (IsMaterial(material.w, 2.0) || IsMaterial(material.w, 3.0))
     {
 #if defined(DC_ALPHA_ONE)
@@ -329,11 +367,15 @@ float4 main(float4 svPosition : SV_Position
 
     float alpha = 1.0;
 #if defined(DC_LIGHT_SUM)
+#if defined(DC_FOG_ONLY)
+    float3 shine = 0.0;
+#else
     float3 shine = tSpecular.SampleLevel(s6, uv, 0).xyz;
-#if defined(DC_EXTRA)
+#endif
+#if defined(DC_EXTRA) && !defined(DC_FOG_ONLY)
     shine += tSpecular2.SampleLevel(s12, uv, 0).xyz;
 #endif
-#if DF_MODEL != 0 && defined(DC_ALBEDO)
+#if defined(DC_METAL)
     shine *= MetalGain(metal, material, NV);
 #endif
     float3 added = tEmissive.Sample(s4, uv).xyz + shine;
@@ -360,12 +402,14 @@ float4 main(float4 svPosition : SV_Position
     lit += reflection;
 #endif
 #if defined(DC_AO)
-    lit *= tOcclusion.Sample(s9, uv).x;
+    lit *= tOcclusion.Sample(s9, uvInside).x;
 #endif
-#if defined(DC_FOG)
+#if defined(DC_FOG_ONLY)
+    return FogOf(lit, P);
+#elif defined(DC_FOG)
     lit = Fog(lit, P);
 #endif
-#if DF_MODEL != 0 && defined(DC_ALBEDO)
+#if defined(DC_METAL)
     if (tuning[2].x > 0.0) lit = float3(metal.amount, metal.amount > 0.0 ? metal.amount * metal.tint.y : 0.02, metal.amount > 0.0 ? metal.amount * metal.tint.z : 0.05);
 #endif
     return float4(lit, alpha);

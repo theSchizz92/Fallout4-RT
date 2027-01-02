@@ -64,9 +64,9 @@ static void Black()
 {
     static bool done = false; if (done) return; done = true;
     char e[32]; if (!GetEnvironmentVariableA("F4RHI_LOADHOLD_BLACK", e, sizeof e)) return; const float seconds = (float)atof(e); if (!(seconds > 0) || seconds > 20) return;
-    const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const IMAGE_NT_HEADERS* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(exe + reinterpret_cast<const IMAGE_DOS_HEADER*>(exe)->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage < 0x36d4ab8u) return;   // (not the game)
-    __try { float* f = reinterpret_cast<float*>(const_cast<char*>(exe) + 0x36d4ab0); const float was = *f;
+    const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr));
+    if (!GameKnown()) return;   // (not the game)
+    __try { float* f = reinterpret_cast<float*>(const_cast<char*>(exe) + RVA(0x36d4ab0)); const float was = *f;
             if (was > 0.05f && was < 60) { *f = seconds; Log("load hold: the world is drawn behind black for %.1f s after a loading screen instead of %.1f (F4RHI_LOADHOLD_BLACK; the game's fMinSecondsForLoadFadeIn)", seconds, was); }
             else Log("load hold: fMinSecondsForLoadFadeIn reads %.3f, not a value to replace: F4RHI_LOADHOLD_BLACK left alone", was); }
     __except (EXCEPTION_EXECUTE_HANDLER) { Log("load hold: fMinSecondsForLoadFadeIn could not be written"); }

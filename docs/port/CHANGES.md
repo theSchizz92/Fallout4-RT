@@ -259,6 +259,35 @@ With the unchanged executable pull request 7 is missing, and nothing else.
 | A choice of the FSR version (pull request 26, StarMrGamer) | `F4RHI_FSR_VERSION` | [`upscalers.md`](upscalers.md) |
 | The scan for the pipeline plan opens files by their real names (issue 38, Linux) | none | `devtools/psoscan` |
 
+**After 1.4.5** (released with 2.0.0, January 2027):
+
+| Change | Switch | Where |
+|---|---|---|
+| Reflections of the sky in puddles and metal, and the sun's glow in distance fog, no longer depend on the upscaler's mode: a fault of the game's own shaders below full resolution | none (`F4RHI_COMPOSITEVIEW`, a diagnostic) | [3.2](#reflections-and-fog-that-changed-with-the-upscalers-mode) |
+| HDR brightness in percent, changed while the game runs | `F4RHI_HDR_BRIGHTNESS` | [3.10](#310-dlss-ray-reconstruction-hdr-reflex); `HdrOutPaper` in `rhi/hdr/hdr_out.inl` |
+| The world behind workbenches and the pause menu is upscaled and its traced light filtered | `F4RHI_MENUAA` | [3.11](#311-menus-and-screens-under-a-render-scale) |
+| The picture without the HUD reaches frame generation and the HDR interface clamp when the game runs unchanged with hooks (the hook handed on a wrong parameter, so neither was ever given one) | none | `DrawWorldAndUi` in `rhi/hooks/patches.cpp` |
+| A loop of the game's that waits for the card while the work is still in an open list ends: loading a save with torn-off limbs near the player stood still in 1.11.240 (not seen in 1.10.163, which has the same loop) | none | `Context::WaitsForNothing` in `rhi/native/n11_context.h`; test `S12d` |
+| Heat above fires and other effects that bend the picture stay in their place with "Upscale before effects" on: their target was the one that was not brought to the output's size | `F4RHI_DLSS_HDR_STRETCH` bit 16 (on) | `RefractionDrawn` in `rhi/dlss/dlss_hdr.inl`; `stage_test` |
+
+**2.0** (2.0.0, January 2027, branch `f4rhi-2.0`): the renderer and the setup run in Fallout 4 1.11.240 as well, the version Steam installs, and in 1.10.163 as before.
+
+| Change | Switch | Where |
+|---|---|---|
+| One `f4rhi.dll` for both versions: it reads the game's time stamp and takes the addresses, hook places, constants and replacement shaders of that version. Based in part on Afterglow's work for 1.11.240 (MIT) | none | `rhi/game.h`, `rhi/game_table.inc`, `rhi/hooks/sites_240.txt`, `rhi/lighting/ggx_originals.tsv` |
+| The setup accepts both versions (2,013 and 2,016 shaders) and refuses every other one before it changes anything | none | `$known` in `rhi/setup/setup.ps1` |
+| Steam changed the game's version after the setup ran: a message says that the setup has to run again | none | `f4rhi_shaders.bin` in `rhi/f4rhi.cpp` |
+| Runs with the script extender of both versions (0.7.9 and 0.6.23). Tried in 1.11.240 with these plugins: High FPS Physics Fix 0.8.23, Addictol with its crash logger, Mod Configuration Menu, Bullet Counted Reload, Classic Holstered Weapons, Crafting Highlight Fix, Sprint Stuttering Fix, Sprint Speed Controller, Motion Vector Fixes, True First Person and the frame generation mod (`AAAFrameGeneration.dll`), which has no effect beside ours | none | `rhi/hooks/patches.cpp` |
+| The mod "Upscaling" (`Upscaling.dll`) changes the resolution as our own DLSS, FSR and XeSS do; with both, only the upper left part of the picture was seen. A message names the mod, and the game starts without the renderer until it is turned off | none | `Plugin` in `rhi/hooks/patches.cpp` |
+| The world fills the whole picture in 1.11.240: that version asks for 2559 x 1439 pixels where it means 2560 x 1440, which left a wrong column at the right edge and a wrong row at the bottom while an upscaler was on. The traced reflections count the same size | none | `WholeView` in `rhi/native/n11_context.h`, `scaleOf` in `rhi/rt/rt_reflect_game.inl` |
+| The grass file is built and used in 1.11.240 as well; a file from 1.10.163 goes on working | none | `rhi/grass/far_grass.inl` |
+| "Grass distance" no longer leaves its fade distance in the game's setting `fGrassStartFadeDistance`, which the game writes into `Fallout4Prefs.ini`; the number of an earlier build there is put back to 7000 | none | `Reach`, `Heal` in `rhi/grass/far_grass.inl` |
+| The setup says so when `Fallout4 - Shaders.ba2` is not in the folder at all, as in a folder with only one part of a download | none | `Install-All` in `rhi/setup/setup.ps1` |
+| `f4rhi.dll` loads beside another mod's `d3d11.dll` (issue 40): `D3D11On12CreateDevice`, needed by the comparison mode `on12` only, is asked for at run time instead of in the import table. The log names a `d3d11.dll`, `dxgi.dll` or `d3d12.dll` that is not Windows' own, and the loader shows a message when `f4rhi.dll` cannot be loaded | none | `rhi/f4rhi.cpp`, `F4RHI_HookGame` in `rhi/hooks/patches.cpp`, `rhi/loader/loader.cpp` |
+| The log names the places that other plugins changed after us | none | `F4RHI_HookCheck` in `rhi/f4rhi.cpp` |
+
+Measured at 3840x2160, DLSS Quality, Ray Reconstruction, without frame generation, nine places: 8.59 ms a frame in 1.11.240 against 8.46 ms in 1.10.163. Classic mode stays with 1.10.163.
+
 ---
 
 ## 2. Architecture
@@ -657,6 +686,20 @@ Seen in play after 1.0. Four causes, each with a live setting:
 - **Distant surfaces** (`F4RHI_FAR_COLOUR`, 1.25): deliberately richer; kept.
 A fifth, smaller one was an error and has no menu row: walls made of one sheet let the sun through to their backs
 (`F4RHI_BACKSUN=2` restores it). No cost measured (7.94 -> 7.99 ms in the street, 6.48 -> 6.47 ms indoors).
+#### Reflections and fog that changed with the upscaler's mode
+- **Problem:** the composite shaders of 1.10.163 (family `DFComposite`) work out the direction a pixel is seen in from its place in the
+  whole target (`uv * 2 - 1`), also when the world is drawn into a part of it. Below full resolution every such direction is wrong, the
+  more the further right and down: cube maps are read in the wrong place (puddles, bare metal, wet ground mirror another part of the
+  sky), the angle the reflection's strength follows is wrong, and the sun's glow in the distance fog lies in the wrong direction and is
+  too strong. The game's light shaders do it right. Fallout 4 1.11.240 has it corrected in the same shaders.
+- **Repair:** the place is taken from the part that is drawn: one multiplication by 1 / ratio, which the module hands over in b11
+  (`N11_SetTuning` 10 and 11; a target that is drawn whole gets a second copy without them). The fog-only and plain variants of the family
+  are replaced for it too: 211 light shaders in all where there were 193.
+- **Measured** (foggy weather at the Red Rocket, 3840 x 2160, brightness of a distant pillar, 0 to 255): before 57 at full resolution, 76
+  at Balanced, 81 at Performance; after 57 in all three. A puddle in Sanctuary at Balanced is the one of the full-resolution picture.
+  Frame time 8.13 before and 8.12 ms after (Sanctuary), 8.04 and 8.00 ms (fog).
+- **Checks:** `composite_test`: 62 variants against the game's originals at full resolution, 3,047,424 values, largest difference 2.7e-6.
+  `F4RHI_COMPOSITEVIEW=0` shows the game's own arithmetic (live).
 #### Metal told apart from paint, rust and wood (`F4RHI_METAL`)
 
 - **Problem:** the G-buffer has no channel for metal, so steel is lit like painted wood: a flat body colour and a weak white highlight.
@@ -1593,6 +1636,9 @@ edit. None has been run in the game (**D1** open).
     extended to the display's peak.
   - An encoding pass at Present scales by paper white (`F4RHI_HDR_PAPERWHITE`, 200 nits), clamps at peak
     (`F4RHI_HDR_PEAK`, the display's report) and encodes.
+  - "HDR brightness (%)" (`F4RHI_HDR_BRIGHTNESS`, 100; live, no cost) scales paper white and interface white together. The
+    replaced shaders get the peak over it from b11, so highlights still end at the display's peak. Read back from the
+    finished signal at 3840 x 2160: white asked for at 100, 220 and 400 nits was 100.2, 220.7 and 401.5.
 - **Switching it off:** the row "HDR output" on the page Picture (restart), `F4RHI_HDR=0` in `f4rhi.ini`, or HDR off in Windows.
 - **Tests:** 125 of 125 offline checks. With peak set equal to paper white the replacement is identical to the game's
   bytecode on 65,536 pixels.
@@ -1660,6 +1706,7 @@ and code that the game never ran under a scale assumes the whole target.
 | Sun glare visible through buildings | The lens flare's visibility test (0x14281a180) reads depth at unscaled screen positions | Positions are multiplied by the ratio at upload (`F4RHI_FlareScale`) | `F4RHI_FLARESCALE=1` | Picture pair (glare through a wall gone) |
 | A patch of water flashes bright pink or green for a frame | The game writes the lamps' places and colours only for shaders with constant 15; no water shader has it, so the lamp pass read leftovers (0x14288d3e8; in the game as shipped) | Asks for constant 16; lamps that do not light water are written black | none | River view: 10 of 108 pictures before, 0 of 60 after |
 | Pause menu in the top-left quarter | The pause menu is a held frame: anti-aliasing is inactive, DLSS is never called, and the render-size picture stays in the corner | When no upscaler wrote the frame and the ratio is below 1, the rectangle is stretched over the whole destination (DLL only) | `F4RHI_MENUSCALE=1` | Seen in a picture from play |
+| Speckled, stair-stepped world behind a workbench's menu and behind the pause menu | Both menus leave the game's anti-aliasing out (`TaaDisableCounter`) while the world goes on being drawn and traced. The upscaler sits in that step, and with Ray Reconstruction it is also what cleans the traced light | `ImageSpaceEffectTemporalAA::IsActive` 0x142874910 is answered by the DLL: with an upscaler the counter does not count, and the camera keeps its sub-pixel offsets (DLL only) | `F4RHI_MENUAA=1` | Weapons workbench, 3840 x 2160, Quality, with and without in the same launch: DLSS with Ray Reconstruction 7.1 against 6.4 ms a frame, speckle gone; FSR 3.1: edges smooth. Pause menu: one picture with it. Not seen: turning the item by hand, the other benches |
 
 Notes:
 
@@ -2143,10 +2190,11 @@ are missing from it.
 | `F4RHI_DLSS_RR_DUMP` | 1 | 0 | — | — | Diagnostic: writes the model's inputs and output of one frame at each named shot |
 | `F4RHI_RR_GIHALF` | 1 / 2 | 0 | — | — | Indirect light on a half grid under Ray Reconstruction |
 | `F4RHI_DLSS_HDR` | 0 / 1 | 0 | — | live | DLSS before post-processing ("Upscale before effects") |
-| `F4RHI_DLSS_HDR_FLAGS`, `_STRETCH`, `_KEEPJITTER` | bits, bits, 1 | 25, 15, 0 | — | — | Tuning of that path |
+| `F4RHI_DLSS_HDR_FLAGS`, `_STRETCH`, `_KEEPJITTER` | bits, bits, 1 | 25, 31, 0 | — | — | Tuning of that path |
 | `F4RHI_MV` | bit mask 0..15 | 0 | — | — | Motion-vector corrections (1 wind, 2 distant objects, 4 clear, 8 fill) |
 | `F4RHI_HDR` | 0 / 1 / `hdr10` / `scrgb` / `force` / `forcescrgb` | off | 1 (ini) | restart | HDR output |
-| `F4RHI_HDR_PAPERWHITE` | 40..1000 | 200 | — | restart | Nits of scene white |
+| `F4RHI_HDR_BRIGHTNESS` | 50..250 | 100 | — | live | Percent of paper white: "HDR brightness (%)" |
+| `F4RHI_HDR_PAPERWHITE` | 40..1000 | 200 | — | restart | Nits of scene white at 100 % |
 | `F4RHI_HDR_PEAK` | nits | 0: as the display reports | — | restart | Brightest value sent |
 | `F4RHI_HDR_UI`, `_HDR_SHOULDER`, `_HDR_GAMUT`, `_HDR_GAMMA`, `_HDR_TONEMAP`, `_HDR_UICLAMP` | various | paper white, 0.5, 0, 2.2, on, on | — | — | Interface level and tone-curve tuning |
 | `F4RHI_FG` | `auto` / 2.. | 0 | — | live since 1.4.5 (Off / 2x) | DLSS frame generation |
@@ -2301,6 +2349,8 @@ Defaults are given as full profile / lite profile where they differ.
 | `F4RHI_POSTSCALE_DEPTH` | 0 | on | — | — | Depth stretched for those effects |
 | `F4RHI_FLARESCALE` | 1 | 0 | 1 (ini) | live | Sun glare tested at the render scale |
 | `F4RHI_MENUSCALE` | 1 | 0 | 1 (launcher) | — | Held frames (pause menu) fill the screen |
+| `F4RHI_MENUAA` | 1 | 0 | 1 (switch) | live | The upscaler goes on behind workbenches and the pause menu (3.11) |
+| `F4RHI_COMPOSITEVIEW` | 0 | on | — | live | Diagnostic. 0: reflections and fog take the direction as the game does, wrong below full resolution (3.2) |
 
 #### Smoothness, hitches, loading
 

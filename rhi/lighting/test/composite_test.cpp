@@ -228,7 +228,8 @@ static void TestMetal(const char* older)
         if (older && v.defines.find("DC_PLAIN") == std::string::npos) { if (!Compile(std::string(older) + "\\" + v.source, v.defines + ";DF_MODEL=1", "ps_5_0", was)) { Check(false, "%s: the older source does not compile", v.name.c_str()); continue; } RunComposite(was, in, c); Difference e; Compare(c, b, e); Check(e.over1 == 0 && e.nanMismatch == 0 && e.worst < 1e-3, "%-12s as the older source draws it (worst %.1e)", v.name.c_str(), e.worst); }
         else if (older) { RunComposite(v.original, in, c); Difference e; Compare(c, b, e); Check(e.over1 == 0 && e.nanMismatch == 0, "%-12s as the game draws it (worst %.1e)", v.name.c_str(), e.worst); }
         for (size_t p = 0; p < (size_t)kW * kH; ++p) in.tex[0][p * 4 + 3] = (232 + p % 9) / 255.0f; in.Upload(); std::vector<float> on; RunComposite(now, in, on); size_t bad = 0, other = 0; for (size_t i = 0; i < on.size(); ++i) { if (!(on[i] == on[i]) || on[i] < 0) ++bad; if (i % 4 != 3 && fabsf(on[i] - b[i]) > 1e-3f) ++other; }
-        Check(!bad && (other > 0) == (v.defines.find("NO_ALBEDO") == std::string::npos), "%-12s marked: finite, never negative (%zu values changed)", v.name.c_str(), other);
+        const bool told = v.defines.find("NO_ALBEDO") == std::string::npos && v.defines.find("FOG_ONLY") == std::string::npos && !(v.defines.find("DC_PLAIN") != std::string::npos && v.defines.find("DC_FOG") != std::string::npos);   // (the fog's own passes leave metal alone)
+        Check(!bad && (other > 0) == told, "%-12s marked: finite, never negative (%zu values changed)", v.name.c_str(), other);
     }
     const Variant* v = nullptr; for (auto& x : g_variants) if (x.name == "comp_8") v = &x; if (!v) { Check(false, "comp_8 is missing"); return; }
     struct Case { const char* what; int mark; float r, g, b, strength; float least, most; };

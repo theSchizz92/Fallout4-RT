@@ -298,7 +298,7 @@ inline void Context::BindStage(Stage s, UINT rootBase)
     if (st.dirtyCb) { for (auto& a : st.cbAddr) a = ~0ull; st.dirtyCb = false; }
     const UINT rootMask = (s == kVS || s == kPS) ? kRootCbMask : 0u; bool table = false;
     for (UINT m = in.cbMask; m; m &= m - 1) {
-        unsigned long i; _BitScanForward(&i, m); Buffer* b = st.cb[i]; const D3D12_GPU_VIRTUAL_ADDRESS a = b ? AddressOf(b) : i == kTuneSlot && s == kPS ? dev->tune.gpu : dev->zeros.gpu;   // nothing bound: zeros (b11 of a pixel shader: the module's own constants, N11_SetTuning)
+        unsigned long i; _BitScanForward(&i, m); Buffer* b = st.cb[i]; const D3D12_GPU_VIRTUAL_ADDRESS a = b ? AddressOf(b) : i == kTuneSlot && s == kPS ? dev->tune.gpu + (rtv[0] && viewportCount && viewports[0].Width + 1 < (float)rtv[0]->width ? 0 : 256) : dev->zeros.gpu;   // nothing bound: zeros (b11 of a pixel shader: the module's own constants, N11_SetTuning)
         if (b && b->kind == Buffer::kGpu) RequireAll(&b->core.r, kBufferRead);
         if (b && in.cbRows[i] > RowsOf(b)) {   // the buffer is smaller than the shader declares: Direct3D 11 reads zeros past its end, and an address alone would read whatever follows it
             if (rootMask >> i & 1) { const D3D12_GPU_VIRTUAL_ADDRESS padded = PaddedConstants(b, in.cbRows[i]); st.cbAddr[i] = padded; list->SetGraphicsRootConstantBufferView(kRootCbBase + (s == kPS ? kRootCbPerStage : 0) + RootCbSlot(i), padded); }   // (cbAddr: what the list has; this branch never compares it, and a chunk of draw packets starts from it: GeoSnapshot)

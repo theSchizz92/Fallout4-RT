@@ -39,8 +39,8 @@ Texture2D<float4> t : register(t0);
 float4 vs(uint id : SV_VertexID) : SV_Position { float2 uv = float2((id << 1) & 2, id & 2); return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }
 // dark to bright from left to right, a different slope for each colour; the lower half the same with thin bright bars, whose edges the upscaler has to resolve
 float3 Picture(float2 uv) { float3 c = lerp(float3(0.004, 0.006, 0.010), float3(0.35, 0.30, 0.25), uv.x * uv.x); if (uv.y > 0.5 && frac(uv.x * 40 + uv.y * 7) < 0.12) c = 6; return c; }
-struct Out { float4 colour : SV_Target0; float4 mask : SV_Target1; float4 motion : SV_Target2; float4 albedo : SV_Target3; float4 normal : SV_Target4; float depth : SV_Depth; };
-Out scene(float4 pos : SV_Position) { Out o; float2 uv = (pos.xy + jitter.xy) / size.xy; o.colour = float4(Picture(uv), 1); float2 at = pos.xy / size.xy; o.mask = float4(at, 0.5, 1); o.motion = float4(at * 1e-5, 0, 0); o.albedo = float4(0.5, 0.5, 0.5, 1); o.normal = float4(0.5, 0.5, 0, 0); o.depth = 0.5 + 0.4 * at.x; return o; }
+struct Out { float4 colour : SV_Target0; float4 mask : SV_Target1; float4 motion : SV_Target2; float4 albedo : SV_Target3; float4 normal : SV_Target4; float4 bend : SV_Target5; float depth : SV_Depth; };
+Out scene(float4 pos : SV_Position) { Out o; float2 uv = (pos.xy + jitter.xy) / size.xy; o.colour = float4(Picture(uv), 1); float2 at = pos.xy / size.xy; o.mask = float4(at, 0.5, 1); o.motion = float4(at * 1e-5, 0, 0); o.albedo = float4(0.5, 0.5, 0.5, 1); o.normal = float4(0.5, 0.5, 0, 0); o.bend = float4(at, 0.25, 1); o.depth = 0.5 + 0.4 * at.x; return o; }
 float4 same(float4 pos : SV_Position) : SV_Target { return t.Load(int3(pos.xy, 0)); }
 float4 shown(float4 pos : SV_Position) : SV_Target { float4 c = t.Load(int3(pos.xy, 0)); return float4(pow(max(c.rgb, 0), 1 / 2.2), c.a); }
 )";
@@ -93,7 +93,7 @@ static Seen WorldFrame()
     const float jx = Halton(frameNo % 18 + 1, 2) - 0.5f, jy = Halton(frameNo % 18 + 1, 3) - 0.5f;   // in render pixels
     offsets[0] = 2 * jx / W; offsets[1] = -2 * jy / H; const float was[2] = { offsets[0], offsets[1] };   // (the DLL: jitter in pixels = offset x half the target's size)
     game::RenderTarget* t = rd->renderTargets; ID3D11ShaderResourceView* none = nullptr; ctx->PSSetShaderResources(0, 1, &none);
-    ID3D11RenderTargetView* rt[5] = { t[1].rtView, t[30].rtView, t[32].rtView, t[26].rtView, t[27].rtView }; ctx->OMSetRenderTargets(5, rt, rd->depthStencilTargets[1].dsView[0]); ctx->OMSetDepthStencilState(depthOn.Get(), 0);
+    ID3D11RenderTargetView* rt[6] = { t[1].rtView, t[30].rtView, t[32].rtView, t[26].rtView, t[27].rtView, t[14].rtView }; ctx->OMSetRenderTargets(6, rt, rd->depthStencilTargets[1].dsView[0]); ctx->OMSetDepthStencilState(depthOn.Get(), 0);
     Constants((float)RW, (float)RH, -jx, -jy); Common(RW, RH); ctx->PSSetShader(scene.Get(), nullptr, 0); ctx->Draw(3, 0);
     o.s0 = dlssHdr(0, rd, mgr.data(), offsets); o.s1 = dlssHdr(1, rd, mgr.data(), offsets); o.inside = f[0] == 1 && f[1] == 1 && !mgr[0xfa7] && offsets[0] == 0 && offsets[1] == 0;
     Effect(same.Get(), t[1].srView, t[2].rtView); Effect(same.Get(), t[2].srView, t[1].rtView); Effect(shown.Get(), t[1].srView, t[2].rtView);
@@ -129,7 +129,7 @@ int main(int argc, char** argv)
 
     rd = static_cast<game::RendererData*>(calloc(1, sizeof(game::RendererData))); rd->device = dev.Get(); rd->context = ctx.Get(); mgr.assign(0x4000, 0);
     for (UINT i = 0; i < 101; ++i) reinterpret_cast<UINT*>(mgr.data() + game::kRenderTargetIds)[i] = i; for (UINT i = 0; i < 13; ++i) reinterpret_cast<UINT*>(mgr.data() + game::kDepthStencilTargetIds)[i] = i;
-    bool made = Target(1, DXGI_FORMAT_R11G11B10_FLOAT, true) && Target(2, DXGI_FORMAT_R11G11B10_FLOAT, true) && Target(15, DXGI_FORMAT_R8G8B8A8_UNORM, false) && Target(26, DXGI_FORMAT_R8G8B8A8_UNORM, false) && Target(27, DXGI_FORMAT_R16G16_UNORM, false) && Target(30, DXGI_FORMAT_R8G8B8A8_UNORM, false) && Target(32, DXGI_FORMAT_R16G16_FLOAT, false) && Target(54, DXGI_FORMAT_R11G11B10_FLOAT, false);
+    bool made = Target(1, DXGI_FORMAT_R11G11B10_FLOAT, true) && Target(2, DXGI_FORMAT_R11G11B10_FLOAT, true) && Target(14, DXGI_FORMAT_R8G8B8A8_UNORM, false) && Target(15, DXGI_FORMAT_R8G8B8A8_UNORM, false) && Target(26, DXGI_FORMAT_R8G8B8A8_UNORM, false) && Target(27, DXGI_FORMAT_R16G16_UNORM, false) && Target(30, DXGI_FORMAT_R8G8B8A8_UNORM, false) && Target(32, DXGI_FORMAT_R16G16_FLOAT, false) && Target(54, DXGI_FORMAT_R11G11B10_FLOAT, false);
     { game::DepthStencilTarget& t = rd->depthStencilTargets[1]; D3D11_TEXTURE2D_DESC d = {}; d.Width = W; d.Height = H; d.MipLevels = 1; d.ArraySize = 1; d.SampleDesc.Count = 1; d.Format = DXGI_FORMAT_R24G8_TYPELESS; d.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
       D3D11_DEPTH_STENCIL_VIEW_DESC dv = {}; dv.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; dv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D; D3D11_SHADER_RESOURCE_VIEW_DESC sv = {}; sv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; sv.Texture2D.MipLevels = 1;
       made = made && SUCCEEDED(dev->CreateTexture2D(&d, nullptr, &t.texture)) && SUCCEEDED(dev->CreateDepthStencilView(t.texture, &dv, &t.dsView[0])) && SUCCEEDED(dev->CreateShaderResourceView(t.texture, &sv, &t.srViewDepth)); }
@@ -155,6 +155,8 @@ int main(int argc, char** argv)
     { const std::vector<float> m = Read(rd->renderTargets[30].texture), v = Read(rd->renderTargets[32].texture), d = Read(rd->depthStencilTargets[1].texture); double a = 0, b = 0, c = 0, al = 0; for (UINT y = 40; y + 40 < H; y += 7) for (UINT x = 40; x + 40 < W; x += 5) { const size_t i = ((size_t)y * W + x) * 4; const double u = (x + 0.5) / W, t = (y + 0.5) / H;
         a = fmax(a, fmax(fabs(m[i] - u), fabs(m[i + 1] - t))); al = fmax(al, fabs(m[i + 3] - 1)); b = fmax(b, fmax(fabs(v[i] * 1e5 - u), fabs(v[i + 1] * 1e5 - t))); c = fmax(c, fabs(d[i] - (0.5 + 0.4 * u))); }
       CHECK(a < 0.004 && al == 0 && b < 0.01 && c < 0.0003, "mask, motion and depth fill their targets as the picture does: largest miss %.4f, %.4f, %.5f (one 8-bit step is 0.0039)", a, b, c); }
+    { const std::vector<float> r = Read(rd->renderTargets[14].texture); double a = 0; for (UINT y = 40; y + 40 < H; y += 7) for (UINT x = 40; x + 40 < W; x += 5) { const size_t i = ((size_t)y * W + x) * 4; a = fmax(a, fmax(fabs(r[i] - (x + 0.5) / W), fabs(r[i + 1] - (y + 0.5) / H))); }
+      CHECK(a < 0.004, "the refraction target too (heat above a fire): largest miss %.4f", a); }
     { double most = 0; const std::vector<float> p = Read(back.Get()); for (UINT y = H * 3 / 4; y < H * 3 / 4 + 64; ++y) for (UINT x = 0; x < W; ++x) most = fmax(most, p[((size_t)y * W + x) * 4]); CHECK(most > 0.99, "the bright bars come out white (%.2f)", most); }
     // ---- a menu holds the picture: no world drawn, the game puts its kept copy back into target 1 and runs the effects (no temporal pass)
     { game::RenderTarget* t = rd->renderTargets; Present(); ctx->CopyResource(t[54].texture, t[1].texture); const float zero[4] = {}; ctx->ClearRenderTargetView(t[1].rtView, zero); mgr[0xfa7] = 0; Effect(same.Get(), t[54].srView, t[1].rtView); mgr[0xfa7] = 1; const int a = dlssHdr(1, rd, mgr.data(), offsets);

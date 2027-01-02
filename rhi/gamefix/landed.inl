@@ -26,11 +26,11 @@ static int Late(char* a)
 {
     __try {
         char* const process = *reinterpret_cast<char**>(a + 0x300); if (!process || !*reinterpret_cast<void**>(a + 0xb8)) return 0; const UINT bits = *reinterpret_cast<UINT*>(a + 0x130); if ((bits >> 17 & 15) || (bits >> 21 & 15)) return 0;   // dead or dying; knocked down or getting up
-        char* const c = reinterpret_cast<char* (*)(void*)>(Exe() + 0xe72d50)(process); if (!c || *reinterpret_cast<int*>(c + 0x2c0) != 0 || *reinterpret_cast<int*>(c + 0x304) != 0xb || !(*reinterpret_cast<UINT*>(c + 0x300) & 0x100)) return 0;   // on the ground, nothing else asked for, something under the feet
+        char* const c = reinterpret_cast<char* (*)(void*)>(Exe() + RVA(0xe72d50))(process); if (!c || *reinterpret_cast<int*>(c + 0x2c0) != 0 || *reinterpret_cast<int*>(c + 0x304) != 0xb || !(*reinterpret_cast<UINT*>(c + 0x300) & 0x100)) return 0;   // on the ground, nothing else asked for, something under the feet
         bool air = false; void* const h = a + 0x48; if (!(*reinterpret_cast<bool (***)(void*, void*, bool*)>(h))[21](h, &name, &air)) return 0; return air ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
-static bool Standing(char* a) { __try { char* const c = reinterpret_cast<char* (*)(void*)>(Exe() + 0xe72d50)(*reinterpret_cast<char**>(a + 0x300)); return c && *reinterpret_cast<int*>(c + 0x2c0) == 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return true; } }
+static bool Standing(char* a) { __try { char* const c = reinterpret_cast<char* (*)(void*)>(Exe() + RVA(0xe72d50))(*reinterpret_cast<char**>(a + 0x300)); return c && *reinterpret_cast<int*>(c + 0x2c0) == 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return true; } }
 static bool Send(char* a) { const UINT change[2] = { 2, 0 }; __try { was(a + 0x160, change, nullptr); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }   // from the air to the ground
 static void Look(char* a, UINT handle, double now)
 {
@@ -39,13 +39,13 @@ static void Look(char* a, UINT handle, double now)
     if (k == late.size()) { if (late.size() < 64) late.push_back({ handle, now, 0 }); return; }
     if (late[k].sent < 3 && now - late[k].since > 1200.0 * (late[k].sent + 1)) { ++late[k].sent; if (watchOnly) Log("landing: %08x stands on the ground, still falling after %.1f s", *reinterpret_cast<UINT*>(a + 0x14), (now - late[k].since) / 1000); else if (Send(a) && ++total <= 20) Log("landing: %08x stands on the ground and his animations are still falling: the landing is sent again (%d)", *reinterpret_cast<UINT*>(a + 0x14), late[k].sent); }
 }
-static int Handles(UINT* out, int most) { __try { char* const lists = *reinterpret_cast<char**>(Exe() + 0x58cee98); if (!lists) return 0; const UINT* const h = *reinterpret_cast<UINT**>(lists + 0x40); const UINT n = *reinterpret_cast<UINT*>(lists + 0x50); if (!h || n > 4096) return 0; const int m = (int)std::min<UINT>(n, (UINT)most); memcpy(out, h, m * sizeof *h); return m; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; } }
+static int Handles(UINT* out, int most) { __try { char* const lists = *reinterpret_cast<char**>(Exe() + RVA(0x58cee98)); if (!lists) return 0; const UINT* const h = *reinterpret_cast<UINT**>(lists + 0x40); const UINT n = *reinterpret_cast<UINT*>(lists + 0x50); if (!h || n > 4096) return 0; const int m = (int)std::min<UINT>(n, (UINT)most); memcpy(out, h, m * sizeof *h); return m; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; } }
 static void Tick()   // every frame, on the game's main thread
 {
     static double at = 0; if (!OnMainThread()) return; const double now = NowMs(); if (now - at < 100) return; at = now; static bool asked = false; if (!EnvIs("F4RHI_LANDFIX", "1") && !watchOnly) { late.clear(); return; }
-    if (!asked) { asked = true; static const unsigned char first[] = { 0x48, 0x89, 0x5c, 0x24, 0x18 }; if (!detour::Entry("a character's change from ground to air and back", 0xdbe7b0, first, sizeof first, (void*)Change, (void**)&was)) was = nullptr; Log("landing: %s", was ? "sent again to whoever has missed it (F4RHI_LANDFIX=1)" : "left as the game has it"); } if (!was) return;
-    char* const player = [] { __try { return *reinterpret_cast<char**>(Exe() + 0x5aa4388); } __except (EXCEPTION_EXECUTE_HANDLER) { return (char*)nullptr; } }(); if (!player) return;
-    if (!name) { __try { reinterpret_cast<void* (*)(void**, const char*)>(Exe() + 0x1b41d40)(&name, "bInJumpState"); } __except (EXCEPTION_EXECUTE_HANDLER) { return; } } if (!name) return;
+    if (!asked) { asked = true; static const unsigned char first[] = { 0x48, 0x89, 0x5c, 0x24, 0x18 }, first2[] = { 0x4c, 0x8b, 0xdc, 0x49, 0x89, 0x5b, 0x10 }; if (!detour::Entry("a character's change from ground to air and back", RVA(0xdbe7b0), VER(first, first2), VER(sizeof first, sizeof first2), (void*)Change, (void**)&was)) was = nullptr; Log("landing: %s", was ? "sent again to whoever has missed it (F4RHI_LANDFIX=1)" : "left as the game has it"); } if (!was) return;
+    char* const player = [] { __try { return *reinterpret_cast<char**>(Exe() + RVA(0x5aa4388)); } __except (EXCEPTION_EXECUTE_HANDLER) { return (char*)nullptr; } }(); if (!player) return;
+    if (!name) { __try { reinterpret_cast<void* (*)(void**, const char*)>(Exe() + RVA(0x1b41d40))(&name, "bInJumpState"); } __except (EXCEPTION_EXECUTE_HANDLER) { return; } } if (!name) return;
     Look(player, 0, now); static UINT h[256]; const int n = Handles(h, 256);
     for (size_t k = late.size(); k-- > 0; ) if (late[k].handle && std::find(h, h + n, late[k].handle) == h + n) late.erase(late.begin() + k);   // gone from here
     for (int i = 0; i < n; ++i) { char* const a = hexmove::Held(h[i]); if (!a) continue; if (a != player) Look(a, h[i], now); hexmove::Drop(a); }

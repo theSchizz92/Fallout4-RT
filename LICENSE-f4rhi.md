@@ -9,6 +9,8 @@ This file covers the work this project added to the f4_decomp source tree:
 - the edits this project made to files under `src\` and `build\units\` (the lines it added, not the files they are in).
 
 `rhi\hooks\` comes from Afterglow (<https://github.com/local-ai-demon/afterglow>), which has the same licence and builds on this work.
+So does the support for Fallout 4 1.11.240: the table of addresses `rhi\game_table.inc` with `rhi\game.h`, the places of the
+hooks in `rhi\hooks\sites_240.*`, and the layout of the lighting constants in `rhi\lighting` (the parts marked `DF_AE`).
 
 ## MIT License
 

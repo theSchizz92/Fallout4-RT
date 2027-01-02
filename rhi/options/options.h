@@ -100,6 +100,7 @@ inline const PlayValue* PlaySwitches(int* count)
         { "F4RHI_OPTIONS_INGAME", "1" },       // our rows in the game's Settings > Display
         { "F4RHI_LODCASTERS", "1" }, { "F4RHI_LODCASTERS_TREES", "1" },   // distant stand-in buildings and trees cast sun shadows
         { "F4RHI_MENUSCALE", "1" },            // the pause menu fills the screen under a render scale
+        { "F4RHI_MENUAA", "1" },               // the upscaler goes on behind a workbench's menu (rhi\dlss\menu_scale.inl, part E)
         { "F4RHI_UMBRA_NOSHADOW", "1" }, { "F4RHI_UMBRA_JOBS", "6" },   // the game's visibility query: none for the shadow view, six tiles
         { "F4RHI_TEX_THREADS", "4" },          // streamed textures unpacked on four helper threads (rhi\hitch\tex_ahead.inl); needs the executable that asks for it
         { "F4RHI_SPRINTCAM", "1" },            // the first-person camera stays smooth above 500 units a second (rhi\camera\bumps.inl)
@@ -127,7 +128,7 @@ inline const MenuPlace* MenuOrder(int* count)
         { "F4RHI_GODRAYS", "" }, { "F4RHI_GODRAYS_SCALE", "F4RHI_GODRAYS" }, { "F4RHI_FOG_STYLE", "F4RHI_GODRAYS" }, { "F4RHI_AIR", "F4RHI_GODRAYS" }, { "F4RHI_AIR_WARM", "F4RHI_AIR" },
         { "F4RHI_FOV_FIRST", "" }, { "F4RHI_FOV_THIRD", "" }, { "F4RHI_FOV_HANDS", "" }, { "F4RHI_CLASSIC", "" },
         { "F4RHI_METAL", "" }, { "F4RHI_RTREFLECT", "" }, { "F4RHI_RTREFLECT_RAYS", "F4RHI_RTREFLECT" }, { "F4RHI_FOG_FAR", "" }, { "F4RHI_FOG_BRIGHT", "" }, { "F4RHI_WAVES", "" }, { "F4RHI_GRASS_FAR", "" }, { "F4RHI_CONTACTSHADOWS", "" },
-        { "F4RHI_FAR_COLOUR", "" }, { "F4RHI_HDR", "" }, { "F4RHI_HDR_COLOUR", "F4RHI_HDR" },
+        { "F4RHI_FAR_COLOUR", "" }, { "F4RHI_HDR", "" }, { "F4RHI_HDR_BRIGHTNESS", "F4RHI_HDR" }, { "F4RHI_HDR_COLOUR", "F4RHI_HDR" },
         { "F4RHI_PIPBOYSCALE", "" }, { "F4RHI_POSTSCALE", "" }, { "F4RHI_FLARESCALE", "" }, { "F4RHI_LOADSCALE", "" },   // repairs under a render scale: on in play, seldom touched
     };
     *count = (int)(sizeof k / sizeof k[0]); return k;
@@ -147,6 +148,7 @@ struct Table
         F4OPT("F4RHI_TEX_DETAIL", "Texture sharpness (%)", "Upscaling", SLIDER, LIVE, 0, 100, 10, "", "", "0", "How much detail textures keep while an upscaler is used. 100 is the amount NVIDIA recommends for DLSS. Lower it if fine patterns shimmer while you move."),
         F4OPT("F4RHI_SHARPEN", "Sharpening (%)", "Upscaling", SLIDER, LIVE, 0, 100, 5, "", "", "0", "Sharpens the finished picture after upscaling, more so in motion, without outlines around hard edges. Menus and the HUD are left as they are. 0 is off."),
         F4OPT("F4RHI_HDR", "HDR output", "Display", CHOICE, RESTART, 0, 0, 0, "0|1|scrgb", "Off|HDR10|scRGB", "0", "HDR output while HDR is enabled for this display in Windows. Without HDR in Windows this setting has no effect."),
+        F4OPT("F4RHI_HDR_BRIGHTNESS", "HDR brightness (%)", "Display", SLIDER, LIVE, 50, 250, 5, "", "", "100", "How bright the picture and the menus are under HDR. The brightest highlights stay within what the display can show."),
         F4OPT("F4RHI_HDR_PAPERWHITE", "HDR paper white (nits)", "Display", SLIDER, RESTART, 40, 1000, 10, "", "", "200", "Brightness of white in the scene under HDR."),
         F4OPT("F4RHI_HDR_PEAK", "HDR peak (nits, 0 = as the display reports)", "Display", SLIDER, RESTART, 0, 10000, 50, "", "", "0", "Brightest value sent to the display under HDR."),
         F4OPT("F4RHI_HDR_COLOUR", "HDR colour match (%)", "Display", SLIDER, LIVE, 0, 100, 5, "", "", "100", "How far bright colours under HDR keep the hue and strength they have without it. At 0 bright yellows lean to orange and bright reds are deeper."),

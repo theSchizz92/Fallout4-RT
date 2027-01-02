@@ -103,7 +103,7 @@ static void LodInstancedRead(LodInstanced* o)
     memset(o, 0, sizeof *o);
     __try {
         const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr));
-        const char* r = *(const char* const*)(exe + 0x6723068); if (!r) return;
+        const char* r = GameNew() ? nullptr : *(const char* const*)(exe + 0x6723068); if (!r) return;
         o->state = 2; if (BadRead(r, 0x18)) return;
         const char* types = *(const char* const*)r; const UINT n = *(const UINT*)(r + 0x10);
         if (n > 4096 || (n && (!types || BadRead(types, (size_t)n * 0x28)))) return;
@@ -207,7 +207,7 @@ static void LodLevelsWalk(const char* node, int depth, LodLevels* o)   // (the c
 static void LodLevelsLog()
 {
     const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const char* root = nullptr;
-    __try { const char* mgr = *(const char* const*)(exe + 0x5a54488); if (mgr && !BadRead(mgr, 0x18)) root = *(const char* const*)(mgr + 0x10); } __except (EXCEPTION_EXECUTE_HANDLER) { root = nullptr; }
+    __try { const char* mgr = *(const char* const*)(exe + RVA(0x5a54488)); if (mgr && !BadRead(mgr, 0x18)) root = *(const char* const*)(mgr + 0x10); } __except (EXCEPTION_EXECUTE_HANDLER) { root = nullptr; }
     if (!root) { Log("lod census: by level: no terrain manager or no root node (an interior, or the pointer at 0x145a54488 is not what the source says)"); return; }
     static LodLevels o; memset(&o, 0, sizeof o);
     if (LifeGuardOn()) AcquireSRWLockShared(&g_life.lock);

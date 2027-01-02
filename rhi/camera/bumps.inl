@@ -9,8 +9,8 @@
 // (another build of the game, a mod that has changed it), it is left alone.
 namespace bumps {
 static constexpr float kGame = 500, kLifted = 100000, kFast = 600;   // units a second; kFast: downwards
-static float* Limit() { return reinterpret_cast<float*>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + 0x38046cc); }
-static bool Feet(float* z) { __try { char* const p = *reinterpret_cast<char**>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + 0x5aa4388); if (!p) return false; *z = *reinterpret_cast<float*>(p + 0xd8); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+static float* Limit() { return reinterpret_cast<float*>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + RVA(0x38046cc)); }
+static bool Feet(float* z) { __try { char* const p = *reinterpret_cast<char**>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + RVA(0x5aa4388)); if (!p) return false; *z = *reinterpret_cast<float*>(p + 0xd8); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 static bool Set(float v) { __try { float* const p = Limit(); if (*p != kGame && *p != kLifted) return false; if (*p != v) *p = v; return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }   // (not in the game: a test)
 // How fast the player goes down, over about a tenth of a second: physics steps and frames do not come one for one.
 struct Fall

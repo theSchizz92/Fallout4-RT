@@ -18,7 +18,7 @@ extern "C++" {
 namespace campath {
 static char* Exe() { static char* const e = reinterpret_cast<char*>(GetModuleHandleA(nullptr)); return e; }
 template <size_t N> static bool Env(const char* name, char (&v)[N]) { const DWORD n = GetEnvironmentVariableA(name, v, (DWORD)N); if (n && n < N) return true; v[0] = 0; return false; }   // (a value that does not fit leaves the buffer as it was: taken as not set)
-static void Console(const char* c) { reinterpret_cast<void (*)(const char*)>(Exe() + 0x125b4a0)(c); Log("path: console: %s", c); }
+static void Console(const char* c) { reinterpret_cast<void (*)(const char*)>(Exe() + RVA(0x125b4a0))(c); Log("path: console: %s", c); }
 struct Step { double t; float x, y, z, pitch, yaw; };       // seconds; the feet; radians
 static const double kRate = 60; static const float kStray = 10;   // units: about 14 cm, less than the player is thick
 static std::vector<Step> raw, way; static UINT worldId = 0;
@@ -28,26 +28,26 @@ enum { kWaiting, kGoing, kReady, kCounting, kRunning, kEnded }; static int state
 static double stopAt = -1; static bool stopped = false;   // "walk N"
 static std::wstring FilePath(const wchar_t* name) { wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); wchar_t* s = wcsrchr(p, L'\\'); return std::wstring(p, s + 1) + name; }
 
-static void* Player() { __try { return *reinterpret_cast<void**>(Exe() + 0x5aa4388); } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; } }
+static void* Player() { __try { return *reinterpret_cast<void**>(Exe() + RVA(0x5aa4388)); } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; } }
 static bool Outdoors(UINT* id, int* cx, int* cy)
 {
-    __try { char* tes = *reinterpret_cast<char**>(Exe() + 0x5aa4288); if (!tes || *reinterpret_cast<void**>(tes + 0x58)) return false; char* w = *reinterpret_cast<char**>(tes + 0xd8); if (!w) return false;
+    __try { char* tes = *reinterpret_cast<char**>(Exe() + RVA(0x5aa4288)); if (!tes || *reinterpret_cast<void**>(tes + 0x58)) return false; char* w = *reinterpret_cast<char**>(tes + 0xd8); if (!w) return false;
         *id = *reinterpret_cast<UINT*>(w + 0x14); *cx = *reinterpret_cast<int*>(tes + 0x48); *cy = *reinterpret_cast<int*>(tes + 0x4c); return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
-static bool CameraPlace(float* p) { __try { char* c = *reinterpret_cast<char**>(Exe() + 0x58ceb28); char* n = c ? *reinterpret_cast<char**>(c + 0x20) : nullptr; if (!n) return false; memcpy(p, n + 0xa0, 12); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+static bool CameraPlace(float* p) { __try { char* c = *reinterpret_cast<char**>(Exe() + RVA(0x58ceb28)); char* n = c ? *reinterpret_cast<char**>(c + 0x20) : nullptr; if (!n) return false; memcpy(p, n + 0xa0, 12); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 // Moved as the console's "setpos" does it (0x1404f3c30: the place, the character controller, the 3D), as a task in the game's queue (task 0x1b,
 // function 0x1007: reference, axis, value), which the main thread empties at the start of its next frame. Done here at once, at the end of
 // a frame, another thread saw the player's nodes half moved: single frames with the camera at twice the player's place or at the world's middle,
 // seen as white flashes. (The queue's own entry 0x140d583f0 runs a task at once when the main thread calls it: so it is put in by hand.)
-static void NoVanity() { __try { char* c = *reinterpret_cast<char**>(Exe() + 0x58ceb28); if (c) c[0x1a4] = 0; } __except (EXCEPTION_EXECUTE_HANDLER) {} }   // PlayerCamera::bAllowAutoVanityMode
+static void NoVanity() { __try { char* c = *reinterpret_cast<char**>(Exe() + RVA(0x58ceb28)); if (c) c[0x1a4] = 0; } __except (EXCEPTION_EXECUTE_HANDLER) {} }   // PlayerCamera::bAllowAutoVanityMode
 static bool Put(const Step& s)
 {
     char* p = static_cast<char*>(Player()); if (!p) return false; NoVanity();
-    volatile long* const lock = reinterpret_cast<volatile long*>(Exe() + 0x5ac6528); volatile bool held = false;   // BSSpinLock: owner, count
+    volatile long* const lock = reinterpret_cast<volatile long*>(Exe() + RVA(0x5ac6528)); volatile bool held = false;   // BSSpinLock: owner, count
     const auto release = [](volatile long* l) { if (l[1] == 1) { l[0] = 0; MemoryBarrier(); InterlockedCompareExchange(&l[1], 0, 1); } else InterlockedDecrement(&l[1]); };
     __try {
-        char* q = *reinterpret_cast<char**>(Exe() + 0x5ac64f0); void** active = q ? *reinterpret_cast<void***>(q + 0x10) : nullptr; if (!active) return false;
+        char* q = *reinterpret_cast<char**>(Exe() + RVA(0x5ac64f0)); void** active = q ? *reinterpret_cast<void***>(q + 0x10) : nullptr; if (!active) return false;
         const auto add = reinterpret_cast<bool (__fastcall*)(void*, const UINT64*)>((*reinterpret_cast<void***>(active))[1]);
         const long me = (long)GetCurrentThreadId(); const bool mine = lock[0] == me; if (mine) InterlockedIncrement(&lock[1]); else { for (int n = 0; InterlockedCompareExchange(&lock[1], 1, 0); ++n) Sleep(n > 1000 ? 1 : 0); lock[0] = me; MemoryBarrier(); } held = true;
         const float v[3] = { s.x, s.y, s.z };

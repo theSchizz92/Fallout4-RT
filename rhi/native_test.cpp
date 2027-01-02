@@ -1141,6 +1141,16 @@ static void S12a_EventQueryGetDataFlushes(D dev, C ctx)
     }
     ctx->End(q.Get()); HRESULT hr = ctx->GetData(q.Get(), nullptr, 0, 0); if (hr == S_FALSE) hr = Poll(ctx, q.Get(), nullptr, 0, 0); CapI("GetData with a null buffer reaches S_OK", hr == S_OK);
 }
+// The game's loop while a save is loaded: polled without a flush until it is answered, and nothing else submits. Direct3D 11 itself does not end it within two seconds here (noted, not compared); the layer must.
+static void S12d_EventQueryPolledInALoopEnds(D dev, C ctx)
+{
+    const bool ours = AsN11(dev) != nullptr; Target t = MakeTarget(dev, 32, 32); D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 }; ComPtr<ID3D11Query> a, b; HR(dev->CreateQuery(&qd, &a)); HR(dev->CreateQuery(&qd, &b));
+    for (int round = 0; round < 3; ++round) { Clear(ctx, t.rtv.Get(), 1, 0, 0, 1); ctx->End(a.Get()); Clear(ctx, t.rtv.Get(), 0, 1, 0, 1); ctx->End(b.Get());
+        BOOL done = FALSE; if (ctx->GetData(a.Get(), &done, sizeof done, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_FALSE && ours) Fail("the first question sends nothing"); LARGE_INTEGER t0, t1, f; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
+        HRESULT ha = S_FALSE, hb = S_FALSE; const ULONGLONG end = GetTickCount64() + 2000; while ((ha != S_OK || hb != S_OK) && GetTickCount64() < end) { ha = ctx->GetData(a.Get(), &done, sizeof done, D3D11_ASYNC_GETDATA_DONOTFLUSH); hb = ctx->GetData(b.Get(), &done, sizeof done, D3D11_ASYNC_GETDATA_DONOTFLUSH); }
+        QueryPerformanceCounter(&t1); const bool ends = ha == S_OK && hb == S_OK && done; Note("%s round %d: the loop %s after %.2f ms", ours ? "n11" : "Direct3D 11", round, ends ? "ends" : "does not end", (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart); if (ours && !ends) Fail("the loop does not end"); }
+    ctx->Flush(); CapI("ran", 1);
+}
 static void S12b_OcclusionQueryCounts(D dev, C ctx)
 {
     Target t = MakeTarget(dev, 64, 64); DepthT d = MakeDepth(dev, 64, 64); Clear(ctx, t.rtv.Get(), 0, 0, 0, 1); ctx->ClearDepthStencilView(d.dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.4f, 0);
@@ -3144,7 +3154,7 @@ static const Scenario kScenarios[] = {
     SC(S09a_InstancedIndexed), SC(S09b_DrawInstancedStepRate), SC(S09c_TwoStreamsAppendAligned), SC(S09d_IndexedInstancedPerVertexLayout), SC(S09e_VertexShaderReadsBuffersAndTexture), SC(S09f_DynamicStructuredBufferSrv), SC(S09g_Topologies),
     SC(S10a_ComputeWritesTexturePixelReads), SC(S10b_ComputeWritesRawBuffer), SC(S10c_ComputeChainSrvSamplerFloatTarget), SC(S10d_StructuredBufferUavReadbackAndStagingWrite),
     SC(S11_TessellationHullDomain),
-    SC(S12a_EventQueryGetDataFlushes), SC(S12b_OcclusionQueryCounts), SC(S12c_TimestampQueries),
+    SC(S12a_EventQueryGetDataFlushes), SC(S12b_OcclusionQueryCounts), SC(S12c_TimestampQueries), SC(S12d_EventQueryPolledInALoopEnds),
     SC(S13a_StateGettersRoundTrip), SC(S13b_ViewResourceIdentityAndDescs), SC(S13c_NullDescBufferViews), SC(S13d_ClearStateThenDraw), SC(S13e_SameStateDescriptionSamePointer), SC(S13f_DeviceAndContextIdentity), SC(S13g_ReferenceCountsSeenByTheCaller), SC(S13h_ReferenceCountsOfBoundAndReleasedObjects),
     SC(S14_DeferredContext),
     SC(S15a_ViewportDepthRangeZero), SC(S15b_ManySmallDrawsWithStateChanges), SC(S15c_Churn2000Frames), SC(S15d_ReleaseBeforeFlush), SC(S15e_StagingReleasedBeforeFlush),

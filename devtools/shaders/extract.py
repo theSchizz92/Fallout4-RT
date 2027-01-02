@@ -108,16 +108,16 @@ def main(argv):
             print(__doc__)
             return 2
     if not game:
-        raise SystemExit("--game is needed: the folder of your Fallout 4, version 1.10.163")
+        raise SystemExit("--game is needed: the folder of your Fallout 4, version 1.10.163 or 1.11.240")
     out = safe_output(out)
     inventory = load_module("shader_inventory", os.path.join(os.path.dirname(HERE), "shader_inventory.py"))
-    expected = inventory.expected_blocks()
-    other = False   # the archive is whole, but of another version of the game (the ones after 1.10.163 have 186 blocks)
+    other = False   # the archive is whole, but of a version of the game that is not known here
     try:
         name, data = load_package(game)
         blocks, problem = inventory.walk(data)
         if problem:
             raise SystemExit("package walk failed: " + problem)
+        expected = inventory.expected_for(len(blocks))
         if len(expected) != len(blocks):
             other = True
             raise SystemExit("the package has %d blocks, the loader reads %d" % (len(blocks), len(expected)))

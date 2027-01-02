@@ -270,7 +270,9 @@ static bool ReflectRun12(const rtp::Frame& frame, bool reset)
     f.material = rfl.mat12.Get(); f.envmap = rfl.env12.Get(); if (rfl.metal) f.albedo = rfl.alb12.Get();
     const bool color = rfl.reuse && rfl.color12 && rfl.colorAt == g_presentIndex && rfl.ranAt == g_presentIndex && !reset;   // the copy made in the frame just before this one
     f.prevColor = color ? rfl.color12.Get() : nullptr;
-    f.scale[0] = g_renderRatio[0]; f.scale[1] = g_renderRatio[1];
+    // (this pass takes size x scale rounded down. 1.11.240's own ratio ends just below the pixels it draws, see Drawn in game.h: with it the last column and row got no reflections and stood out as a line)
+    auto scaleOf = [](UINT size, float ratio) { return GameNew() && ratio < 1 && size ? (std::min)(1.0f, (Drawn(size, ratio) + 0.01f) / size) : ratio; };
+    f.scale[0] = scaleOf(dv.width, g_renderRatio[0]); f.scale[1] = scaleOf(dv.height, g_renderRatio[1]);
     // The projection's jitter: rtp::Constants' (pixels of the rendered rectangle, x right, y down, a point drawn at p + jitter)
     // as the NDC offset ReflectFrame wants (y up, the whole rectangle is 2): one measurement feeds every pass.
     { const float toNdc[2] = { 2.0f / RenderW(), -2.0f / RenderH() };

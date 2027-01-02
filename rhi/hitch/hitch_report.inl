@@ -104,7 +104,7 @@ static void WholeWalk(bool playing)   // camera\path.inl: the walk starts, or is
 static bool RendererLockOwner(DWORD* owner)
 {
     if (!g_isGame) return false;
-    __try { *owner = (DWORD)(uintptr_t)reinterpret_cast<const RTL_CRITICAL_SECTION*>(g_exeLo + 0x61e2e90)->OwningThread; return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __try { *owner = (DWORD)(uintptr_t)reinterpret_cast<const RTL_CRITICAL_SECTION*>(g_exeLo + RVA(0x61e2e90))->OwningThread; return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 static DWORD WINAPI Sampler(void*)
 {
@@ -134,7 +134,7 @@ static void Start()
     HMODULE dll = nullptr; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)&Sampler, &dll);
     g_exeLo = (uintptr_t)GetModuleHandleA(nullptr); g_exeHi = g_exeLo + sizeOf(g_exeLo); g_dllLo = (uintptr_t)dll; g_dllHi = g_dllLo + sizeOf(g_dllLo);
     g_ntLo = (uintptr_t)GetModuleHandleA("ntdll.dll"); g_ntHi = g_ntLo + sizeOf(g_ntLo); g_w32Lo = (uintptr_t)GetModuleHandleA("win32u.dll"); g_w32Hi = g_w32Lo + sizeOf(g_w32Lo);
-    g_isGame = g_exeHi - g_exeLo > 0x61e2e90u + sizeof(RTL_CRITICAL_SECTION);   // (not the game: the test programs load the DLL too)
+    g_isGame = GameKnown();   // (not the game: the test programs load the DLL too)
     if (!prof::exeLo) { prof::exeLo = g_exeLo; prof::exeHi = g_exeHi; prof::dllLo = g_dllLo; prof::dllHi = g_dllHi; prof::FindMoved(); }   // (F4RHI_PROFILE=1 has done this already)
     g_mainHandle = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, g_mainId);
     g_ms0 = g_lastMs = NowMs(); g_tsc0 = __rdtsc();

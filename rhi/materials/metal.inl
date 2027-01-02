@@ -22,8 +22,8 @@ static void Start()   // before the game reads its first material
 {
     char e[32]; if (!f4opt::Env("F4RHI_METAL", e, sizeof e) || atoi(e) != 1) {
         if (!(EnvIs("F4RHI_GGX", "1") || EnvIs("F4RHI_GGX", "2")) || !(cards::rg == f4cards::kYes || (f4opt::Env("F4RHI_RAYREGEN", e, sizeof e) && strcmp(e, "0")))) return;   // (the game's own light shaders would take the mark for light; ours know it)
-        quiet = detour::Call("the material files' reader", 0x1c9cb18, 0x27bf030, (void*)Load, (void**)&loadWas); Log("metal (F4RHI_METAL=0): %s", quiet ? "its look stays the game's; marked for Ray Regeneration alone, which leaves metal's bounced light to our own filter" : "not marked for Ray Regeneration: this executable is not the expected one"); return; }
-    on = detour::Call("the material files' reader", 0x1c9cb18, 0x27bf030, (void*)Load, (void**)&loadWas); Log("metal (F4RHI_METAL=1): %s", on ? "materials are judged as the game reads them" : "NOT available: this executable is not the expected one");
+        quiet = detour::Call("the material files' reader", RVA(0x1c9cb18), RVA(0x27bf030), (void*)Load, (void**)&loadWas); Log("metal (F4RHI_METAL=0): %s", quiet ? "its look stays the game's; marked for Ray Regeneration alone, which leaves metal's bounced light to our own filter" : "not marked for Ray Regeneration: this executable is not the expected one"); return; }
+    on = detour::Call("the material files' reader", RVA(0x1c9cb18), RVA(0x27bf030), (void*)Load, (void**)&loadWas); Log("metal (F4RHI_METAL=1): %s", on ? "materials are judged as the game reads them" : "NOT available: this executable is not the expected one");
 }
 static bool Marks() { return on || quiet; }
 static float Knob(const char* name, float usual, float most) { char e[32]; const float v = GetEnvironmentVariableA(name, e, sizeof e) ? (float)atof(e) : usual; return v < 0 ? 0 : v > most ? most : v; }

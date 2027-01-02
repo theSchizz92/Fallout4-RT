@@ -216,7 +216,7 @@ int Ggx_Init(void (*log)(const char* line))
     if (g_sets.empty()) { Say("ggx: F4RHI_GGX=%d but no replacement shaders (the DLL was built without rhi/lighting/make_table.ps1's table and F4RHI_GGX_PACKS names none); off", g_mode); g_mode = 0; return 0; }
     if (GetEnvironmentVariableA("F4RHI_GGX_SET", v, sizeof v)) g_startSet = atoi(v);
     if (g_startSet < 0 || g_startSet >= (int)g_sets.size()) g_startSet = 0;
-    std::unordered_map<unsigned long long, int> all; for (Set& s : g_sets) for (auto& r : s.rows) all[r.first] = 1;
+    std::unordered_map<std::string, int> all; for (Set& s : g_sets) for (auto& r : s.rows) all[std::string(r.second->name, strnlen(r.second->name, sizeof r.second->name))] = 1;   // by name: a set holds a shader once for each version of the game
     g_expected = all.size();
     g_state = g_mode == 2 ? g_startSet + 1 : 0;
     for (size_t i = 0; i < g_sets.size(); ++i) Say("ggx: set %zu: %zu replacement shaders (%s)", i, g_sets[i].rows.size(), g_sets[i].label.c_str());

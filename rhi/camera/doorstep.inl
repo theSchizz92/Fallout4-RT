@@ -13,7 +13,7 @@ static bool Asked(void* actor, bool moves) { return was(actor, moves || on.load(
 static void Tick()   // every frame, on the game's main thread
 {
     static UINT n = 0; static bool tried = false; if (n++ % 30 || !OnMainThread()) return; const bool want = EnvIs("F4RHI_DOORSTEP", "1");
-    if (want && !tried) { tried = true; const bool in = detour::Call("the first-person camera on a door sill", 0x124347b, 0xd72ae0, (void*)Asked, (void**)&was); Log("door sills: %s", in ? "the first-person view does not leap on them (F4RHI_DOORSTEP=1)" : "left as the game has them"); }
+    if (want && !tried) { tried = true; const bool in = detour::Call("the first-person camera on a door sill", RVA(0x124347b), RVA(0xd72ae0), (void*)Asked, (void**)&was); Log("door sills: %s", in ? "the first-person view does not leap on them (F4RHI_DOORSTEP=1)" : "left as the game has them"); }
     on = want && was;
 }
 }

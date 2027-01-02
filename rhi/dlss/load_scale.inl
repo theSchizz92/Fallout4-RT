@@ -45,22 +45,22 @@ static bool LoadScaleInside() { return g_loadScale.saved; }
 static bool LoadScaleWorldFrame()
 {
     const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const IMAGE_NT_HEADERS* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(exe + reinterpret_cast<const IMAGE_DOS_HEADER*>(exe)->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage < 0x5adbe10u) return true;   // (not the game: leave everything alone)
-    return exe[0x5adbe0f] != 0;
+    if (!GameKnown()) return true;   // (not the game: leave everything alone)
+    return exe[RVA(0x5adbe0f)] != 0;
 }
 
 extern "C" __declspec(dllexport) int __cdecl F4RHI_LoadScale(int stage, void* renderTargetManager)
 {
     LoadScale& s = g_loadScale;
     if (!renderTargetManager) return 0;
-    char* mgr = static_cast<char*>(renderTargetManager); float* f = reinterpret_cast<float*>(mgr + 0xf88);   // current x, y, wanted x, y; +0xfa7: use the dynamic viewport
+    char* mgr = static_cast<char*>(renderTargetManager); float* f = reinterpret_cast<float*>(mgr + VER(0xf88, 0xfb8));   // current x, y, wanted x, y; +0xfa7: use the dynamic viewport
     if (stage == 1 || stage == 3) {   // 3: a frame of Main::Swap without a world (the main menu, the start-up films)
         if (!LoadScaleAsked() || s.saved || g_hdr.saved) return 0;   // (g_hdr.saved: a world frame is between its own stages 1 and 2; never so on this thread)
         const bool scaled = f[0] > 0.3f && f[0] < 1 && f[1] > 0.3f && f[1] < 1;
         if (!scaled) return 0;   // the render scale is not in use (or not written yet): the loading screen is as the game draws it
         if (stage == 1 && LoadScaleWorldFrame()) { if (!s.worldSaid) { s.worldSaid = true; Log("load scale: this loading screen draws the world (Main::DrawWorld_And_UI): the render scale stays for it"); } return 0; }
-        memcpy(s.ratio, f, sizeof s.ratio); s.flag = mgr[0xfa7]; s.saved = true;
-        f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[0xfa7] = 0;
+        memcpy(s.ratio, f, sizeof s.ratio); s.flag = mgr[VER(0xfa7, 0xfe4)]; s.saved = true;
+        f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[VER(0xfa7, 0xfe4)] = 0;
         if (stage == 3) { static long menus = 0; if (++menus == 1 || menus == 600) Log("load scale: main menu or start-up film, frame %ld: drawn at ratio 1 (render scale %.3f x %.3f kept aside and put back before the present)", menus, s.ratio[0], s.ratio[1]); return 1; }
         if (g_presentIndex > s.lastAt + 2 || !s.frames) {   // the first loading-screen frame after something else was presented
             ++s.loads;
@@ -71,7 +71,7 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_LoadScale(int stage, void* re
     }
     if (stage == 2) {
         if (!s.saved) return 0;
-        memcpy(f, s.ratio, sizeof s.ratio); mgr[0xfa7] = s.flag; s.saved = false;
+        memcpy(f, s.ratio, sizeof s.ratio); mgr[VER(0xfa7, 0xfe4)] = s.flag; s.saved = false;
         return 1;
     }
     return 0;

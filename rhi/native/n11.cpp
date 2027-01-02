@@ -235,6 +235,6 @@ extern "C" void N11_GpuProfLabel(ID3D11Resource* r, const char* name) { n11::Con
 extern "C" void N11_SetConstantsHook(unsigned bytes, void (*hook)(void*)) { n11::g_cbHookBytes = bytes; n11::g_cbHook = hook; }
 // Constants of the module's own for its replacement shaders (pixel shader register b11): 16 floats, all 0 at the start. A new
 // value is in the shaders' next read, which may be a frame already recorded.
-extern "C" void N11_SetTuning(int index, float value) { n11::Device* d = n11::g_device ? &n11::g_device->core : nullptr; if (d && d->tune.cpu && index >= 0 && index < 16) static_cast<volatile float*>(static_cast<void*>(d->tune.cpu))[index] = value; }
+extern "C" void N11_SetTuning(int index, float value) { n11::Device* d = n11::g_device ? &n11::g_device->core : nullptr; if (d && d->tune.cpu && index >= 0 && index < 16) { volatile float* const t = static_cast<volatile float*>(static_cast<void*>(d->tune.cpu)); t[index] = value; if (index != 10 && index != 11) t[64 + index] = value; } }   // (the second copy, 256 bytes on, is for a target that is drawn whole: BindStage)
 extern "C" int N11_LoadStatCount() { return n11::kLsCount; }
 extern "C" void N11_SetPresentBegin(void (*begin)()) { n11::g_presentBegin = begin; }

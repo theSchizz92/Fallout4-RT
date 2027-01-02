@@ -10,6 +10,9 @@
 // curve is kept; HDR_FADE = 1 for the variant with the fade row; HDR_SCENE = (paper white / interface white)^(1/2.2);
 // HDR_POSITIVE = 1: nothing below 0 is written. The contrast step takes dark pixels below it; the game's R11G11B10 target
 // has no sign and stores 0 there, a 16-bit float target (F4RHI_DLSS_HDR) would keep it for the blurs that follow.
+// HDR_GAME_1_11 = 1: the slots of Fallout 4 1.11.240.
+// HDR_PEAK and HDR_SCENE are what the shaders are compiled for; b11 z and w hold them as they are now (F4RHI_HDR_BRIGHTNESS
+// changes while the game runs) and win when they are given.
 #pragma once
 #include <stdio.h>
 
@@ -20,12 +23,25 @@ cbuffer Params : register(b2) { float4 P[6]; }
 cbuffer Params : register(b2) { float4 P[5]; }
 #endif
 // rows: 1 = exposure (x most, y least, z key value, w curve parameter E); 2 = x saturation, z contrast, w brightness;
-//       3 = tint colour and amount; 4 = zw bloom texture coordinate scale; 5 = fade colour and amount
+//       3 = tint colour and amount; 4 = zw (1.11: xy) bloom texture coordinate scale; 5 = fade colour and amount
 #if HDR_EXTEND
-cbuffer Colour : register(b11) { float4 colour; }   // the module's own (N11_SetTuning): x = 1 + F4RHI_HDR_COLOUR / 100; 0: not given, all of it
+cbuffer Colour : register(b11) { float4 colour; }   // the module's own (N11_SetTuning): x = 1 + F4RHI_HDR_COLOUR / 100; 0: not given, all of it. z = peak over paper white now; 0: HDR_PEAK
 #endif
-SamplerState sBloom : register(s0); SamplerState sScene : register(s1); SamplerState sAdapt : register(s2); SamplerState sMask : register(s3);
-Texture2D<float4> tBloom : register(t0); Texture2D<float4> tScene : register(t1); Texture2D<float4> tAdapt : register(t2); Texture2D<float4> tMask : register(t3);
+#if HDR_GAME_1_11   // Fallout 4 1.11: the same arithmetic, but the picture is texture 0 and the bloom texture 1, and the bloom's scale stands in xy
+#define PICTURE_S s0
+#define PICTURE_T t0
+#define BLOOM_S s1
+#define BLOOM_T t1
+#define BLOOM_SCALE P[4].xy
+#else
+#define PICTURE_S s1
+#define PICTURE_T t1
+#define BLOOM_S s0
+#define BLOOM_T t0
+#define BLOOM_SCALE P[4].zw
+#endif
+SamplerState sBloom : register(BLOOM_S); SamplerState sScene : register(PICTURE_S); SamplerState sAdapt : register(s2); SamplerState sMask : register(s3);
+Texture2D<float4> tBloom : register(BLOOM_T); Texture2D<float4> tScene : register(PICTURE_T); Texture2D<float4> tAdapt : register(t2); Texture2D<float4> tMask : register(t3);
 
 #if HDR_POSITIVE
 float4 Shown(float4 v) { return float4(max(v.xyz, 0.0), v.w); }
@@ -62,7 +78,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target0
 {
     float3 scene = tScene.Sample(sScene, uv).xyz;
     float mask = tMask.Sample(sMask, uv).w;
-    float3 bloom = tBloom.Sample(sBloom, uv * P[4].zw).xyz;
+    float3 bloom = tBloom.Sample(sBloom, uv * BLOOM_SCALE).xyz;
     if (abs(mask * 255.0 - 4.0) < 0.25) return Shown(float4(scene, 1.0));   // pixels the game leaves as they are
     float adapted = tAdapt.Sample(sAdapt, uv).x;
     float exposure = P[1].z / (adapted + 0.001);
@@ -75,7 +91,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target0
 #if HDR_EXTEND
     // Above the output level s the same curve, enlarged about the point where it reaches s by k = (peak - s) / (1 - s):
     // the slope at s is the game's, and the display's peak is reached where the game's curve, so enlarged, reaches 1.
-    const float s = HDR_SHOULDER, k = (HDR_PEAK - s) / (1.0 - s);
+    const float s = HDR_SHOULDER, k = ((colour.z > 0.0 ? max(colour.z, 1.0) : HDR_PEAK) - s) / (1.0 - s);
     float q = s / white + E * 3.3333333;
     float qa = 0.15 * (1.0 - q), qb = 0.5 * (0.1 - q), qc = 0.2 * (E - q * 0.3);
     if (qa > 1e-4) {
@@ -101,6 +117,14 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target0
 
 static const char kHdrLut[] = R"f4hdr(
 cbuffer Params : register(b2) { float4 P[2]; }   // row 1: the weights of the four tables
+#if HDR_EXTEND
+cbuffer Colour : register(b11) { float4 colour; }   // z = peak over paper white now, w = HDR_SCENE now; 0: as compiled
+#define PEAK (colour.z > 0.0 ? max(colour.z, 1.0) : HDR_PEAK)
+#define SCENE (colour.w > 0.0 ? colour.w : HDR_SCENE)
+#else
+#define PEAK HDR_PEAK
+#define SCENE HDR_SCENE
+#endif
 SamplerState s0 : register(s0); SamplerState s3 : register(s3); SamplerState s4 : register(s4); SamplerState s5 : register(s5); SamplerState s6 : register(s6);
 Texture2D<float4> tColour : register(t0);
 Texture3D<float4> tLut0 : register(t3); Texture3D<float4> tLut1 : register(t4); Texture3D<float4> tLut2 : register(t5); Texture3D<float4> tLut3 : register(t6);
@@ -110,7 +134,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target0
     // No channel can be shown above the display's peak. Up to 1 the game's arithmetic as it is. Above: the colour is
     // brought to "largest channel = 1", graded there, and given its level back: the tables decide the hue of a
     // highlight as they do for the brightest colours of the 8-bit picture, and the level is not clipped.
-    float3 lin = min(c.xyz, HDR_PEAK);
+    float3 lin = min(c.xyz, PEAK);
 #if HDR_POSITIVE
     lin = max(lin, 0.0);
 #endif
@@ -121,7 +145,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target0
     o = tLut0.Sample(s3, g).xyz * P[1].x + o;
     o = tLut2.Sample(s5, g).xyz * P[1].z + o;
     o = tLut3.Sample(s6, g).xyz * P[1].w + o;
-    return float4(o * (exp2(log2(level) * 0.45454547) * HDR_SCENE), c.w);
+    return float4(o * (exp2(log2(level) * 0.45454547) * SCENE), c.w);
 }
 )f4hdr";
 
@@ -179,14 +203,17 @@ float4 ps(V i) : SV_Target
 // The game's three pixel shaders that are replaced: FNV-1a of the bytecode and its length (ShadersFX\Shaders011.fxp of 1.10.163).
 static const struct { unsigned long long hash; size_t size; const char* name; } kHdrGameShaders[3] = {
     { 0xd017c42271805785ull, 1772, "HDRTonemapBlendCinematic" }, { 0x58afb48e5e4d13d4ull, 1848, "HDRTonemapBlendCinematicFade" }, { 0x05840cb639a564c6ull, 928, "GammaCorrectLUT" } };
+// The same three in 1.11.240 (the colour tables' shader is the same one).
+static const struct { unsigned long long hash; size_t size; const char* name; } kHdrGameShaders240[3] = {
+    { 0x5e4cffe66ada6e18ull, 1772, "HDRTonemapBlendCinematic" }, { 0x0ebb3a08e56b6980ull, 1848, "HDRTonemapBlendCinematicFade" }, { 0x05840cb639a564c6ull, 928, "GammaCorrectLUT" } };
 static unsigned long long HdrFnv(const void* p, size_t n) { unsigned long long h = 14695981039346656037ull; const unsigned char* b = static_cast<const unsigned char*>(p); for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; } return h; }
 
 struct HdrMacroText { char peak[32], shoulder[32], scene[32]; };
-// Fills `m` (six entries and the terminator) for D3DCompile. extend: the highlight extension is compiled in.
+// Fills `m` (seven entries and the terminator) for D3DCompile. extend: the highlight extension is compiled in. game111: for Fallout 4 1.11.
 #ifdef D3D_COMPILE_STANDARD_FILE_INCLUDE
-inline void HdrMacros(D3D_SHADER_MACRO* m, HdrMacroText* t, double peakOverPaper, double shoulder, double sceneScale, bool fade, bool extend, bool positive)
+inline void HdrMacros(D3D_SHADER_MACRO* m, HdrMacroText* t, double peakOverPaper, double shoulder, double sceneScale, bool fade, bool extend, bool positive, bool game111 = false)
 {
     snprintf(t->peak, sizeof t->peak, "%.9f", peakOverPaper); snprintf(t->shoulder, sizeof t->shoulder, "%.9f", shoulder); snprintf(t->scene, sizeof t->scene, "%.9f", sceneScale);
-    m[0] = { "HDR_PEAK", t->peak }; m[1] = { "HDR_SHOULDER", t->shoulder }; m[2] = { "HDR_SCENE", t->scene }; m[3] = { "HDR_FADE", fade ? "1" : "0" }; m[4] = { "HDR_EXTEND", extend ? "1" : "0" }; m[5] = { "HDR_POSITIVE", positive ? "1" : "0" }; m[6] = { nullptr, nullptr };
+    m[0] = { "HDR_PEAK", t->peak }; m[1] = { "HDR_SHOULDER", t->shoulder }; m[2] = { "HDR_SCENE", t->scene }; m[3] = { "HDR_FADE", fade ? "1" : "0" }; m[4] = { "HDR_EXTEND", extend ? "1" : "0" }; m[5] = { "HDR_POSITIVE", positive ? "1" : "0" }; m[6] = { "HDR_GAME_1_11", game111 ? "1" : "0" }; m[7] = { nullptr, nullptr };
 }
 #endif

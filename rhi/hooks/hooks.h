@@ -1,7 +1,7 @@
-// Hooks into the player's own, unchanged Fallout4.exe (1.10.163), in memory, so that nobody has to build a program of their own. Nothing of the game's code is part of this:
-// sites.txt names the places, sites.py measures them (lengths and checksums only: sites.inc), and what a hook has to move out of the way is copied from the running game.
+// Hooks into the player's own, unchanged Fallout4.exe (1.10.163 or 1.11.240: ../game.h), in memory, so that nobody has to build a program of their own. Nothing of the game's code is part of this:
+// sites.txt and sites_240.txt name the places, sites.py measures them (lengths and checksums only: sites.inc), and what a hook has to move out of the way is copied from the running game.
 // From Afterglow (https://github.com/local-ai-demon/afterglow, plugin/, 30 December 2026; MIT, LICENSE-f4rhi.md), which made these hooks from this
-// project's changes to the game's source. Here: Fallout4.exe 1.10.163 alone, without Afterglow's own features, with what 1.4 changed since.
+// project's changes to the game's source. With its work for 1.11.240 (1 January 2027). Here: without Afterglow's own features, with what 1.4 changed since.
 //   WRAP(name, ret, (args))   the function at the site calls ours; o_name(...) is the game's own (or that of the plugin that hooked it before us)
 //   CALL(name, ret, (args))   one call instruction calls ours; o_name(...) is what it called before
 //   MID(name)                 ours runs before the instruction at the site: c holds the registers and can change them; Goto() continues elsewhere
@@ -10,12 +10,10 @@
 #include <windows.h>
 #include <stdint.h>
 #include <xmmintrin.h>
+#include "../game.h"
 
 extern char* g_exe;
-// Afterglow runs in two versions of the game and names both in these; here there is one. Kept, so that its files and ours stay comparable
-#define AT(address) (address)
-#define VER(was, now) (was)
-inline constexpr bool GameNew() { return false; }
+#define AT(address) (0x140000000ull + RVA((address) - 0x140000000ull))                                                 // the source's 1.10.163 address in the version that runs
 template <class T> inline T& G(uint64_t address) { return *(T*)(g_exe + (address - 0x140000000ull)); }              // a variable of the game
 template <class F> inline F* Fn(uint64_t address) { return (F*)(g_exe + (address - 0x140000000ull)); }              // a function of the game
 void* GameTls();                                                                                                    // this thread's block of the game's thread-local variables

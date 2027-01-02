@@ -30,7 +30,7 @@ static void Tick()
 }
 static void Install()   // DllMain
 {
-    if (!EnvIs("F4RHI_GAME_JOBLOG", "1")) return;
+    if (GameNew() || !EnvIs("F4RHI_GAME_JOBLOG", "1")) return;   // (its places are those of 1.10.163)
     char* const exe = (char*)GetModuleHandleA(nullptr); Entry* const t = (Entry*)(exe + 0x3788d80); bool good = false;
     __try { good = !strcmp(t[0].name, "Signal render ok.") && t[0].fn == exe + 0xcbd640; } __except (EXCEPTION_EXECUTE_HANDLER) {}
     if (!good) { Log("joblog: the game's job tables were not found"); return; }

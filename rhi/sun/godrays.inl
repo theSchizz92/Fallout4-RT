@@ -228,7 +228,7 @@ static void GodraysWarm()
 static float WorldWaterLevel()   // TES::pWorldSpace->fLODWaterHeight (src\f4staging\f4blk_1400f0000_a_o2.cpp); 0 when it cannot be read
 {
     __try {
-        const char* tes = *reinterpret_cast<const char* const*>(reinterpret_cast<const char*>(GetModuleHandleA(nullptr)) + 0x5aa4288);
+        const char* tes = *reinterpret_cast<const char* const*>(reinterpret_cast<const char*>(GetModuleHandleA(nullptr)) + RVA(0x5aa4288));
         const char* world = tes ? *reinterpret_cast<const char* const*>(tes + 0xd8) : nullptr; const float z = world ? *reinterpret_cast<const float*>(world + 0x1a8) : 0;
         return z > -200000 && z < 200000 ? z : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }

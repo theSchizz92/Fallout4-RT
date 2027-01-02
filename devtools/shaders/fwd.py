@@ -142,7 +142,10 @@ def edit_water(source):
             # the bent look at the bed: the game shifts it by a fixed share of the screen
             one(r"^(    r\d+u?\.\w = )\((r\d+)\.z \* 0\.0625\);$", r"\1(\2.z * 0.0625 * F4WaterBend(v0, v1.xyz, \2.xyz));", "bend")
             # waves: the point on the surface first, then its depth and its slope (fwd_waves.hlsli)
-            one(r"^(    \w+\.x = dot\(v1\.xyz, v1\.xyz\);)$", r"    F4Wave(v0, v1, v3, v4, %s);\n\1" % m[0], "surface point")
+            uv = [re.findall(r"^    float\d? i(\d+) : TEXCOORD%d;" % k, head, re.M) for k in (1, 2)]   # (1.11.240 hands one value more on, in front of them)
+            if [len(u) for u in uv] != [1, 1]:
+                raise LookupError("texture coordinates: %s" % uv)
+            one(r"^(    \w+\.x = dot\(v1\.xyz, v1\.xyz\);)$", r"    F4Wave(v0, v1, v%s, v%s, %s);\n\1" % (uv[0][0], uv[1][0], m[0]), "surface point")
             # what lies below, where the waves have carried it from
             one(r"\(v0\.xy \* cb0\[0\]\.xy\)", r"((v0.xy + f4wave_pixels) * cb0[0].xy)", "place")
             one(r"mad\(v0\.x, cb0\[0\]\.x,", r"mad((v0.x + f4wave_pixels.x), cb0[0].x,", "place x")
@@ -209,7 +212,13 @@ def transform(md5, entry):
     marker = "struct F4Input"
     if text.count(marker) != 1:
         return None, "no input struct"
-    include = "#define F4FWD_FAMILY %d\n#include \"fwd_rt.hlsli\"\n" % FAMILY_CODE[entry["family"]]
+    include = ""
+    if entry["family"] == "Water":       # the row of the sun's direction: 1, in 1.11.240 2
+        rows = set(re.findall(r"dot\([^;]*, cb0\[(\d+)\]\.xyz\)", source))
+        if len(rows) != 1:
+            return None, "the sun's row: %s" % sorted(rows)
+        include = "#define F4FWD_WATER_SUN %s\n" % rows.pop()
+    include += "#define F4FWD_FAMILY %d\n#include \"fwd_rt.hlsli\"\n" % FAMILY_CODE[entry["family"]]
     if entry["family"] == "Water":
         if "F4WaterBend(" in text:
             include += "#define F4FWD_WATER_BED\n#include \"fwd_waves.hlsli\"\n"

@@ -9,6 +9,7 @@
 //   F4RHI_HDR=scrgb        the same with an scRGB swap chain (R16G16B16A16 float, linear, BT.709 primaries).
 //   F4RHI_HDR=force / forcescrgb   tests: the display's report is ignored (the desktop compositor converts).
 //   F4RHI_HDR_PAPERWHITE=<nits>    what the game's white (1.0 after its tone map) is shown at. Default 200.
+//   F4RHI_HDR_BRIGHTNESS=<50..250>  percent of that: "HDR brightness (%)" in the menu, live. Default 100.
 //   F4RHI_HDR_PEAK=<nits>          the display's peak instead of the one it reports.
 //   F4RHI_HDR_UI=<nits>            white of menus, HUD, Pip-Boy screen text, subtitles. Default: paper white.
 //   F4RHI_HDR_SHOULDER=<0.05..0.95>  the output level (linear, 1 = paper white) up to which the game's tone curve is
@@ -33,7 +34,7 @@ extern "C" int N11_HdrInfo(IDXGISwapChain* layer, N11HdrInfo* out);
 
 static struct HdrOut {
     int want = -1; bool on = false, tonemap = true, srgb = false, shotFloat = false, uiClamp = true; int mode = 0;
-    double paper = 200, ui = 200, peak = 1000, shoulder = 0.5, gamut = 0; std::atomic<int> view{ 0 };
+    double paper = 200, ui = 200, peak = 1000, peakAsked = 1000, shoulder = 0.5, gamut = 0; bool uiNamed = false; std::atomic<int> view{ 0 };
     N11HdrInfo info = {};
     bool tried = false, ready = false; unsigned long long presents = 0, failed = 0;
     ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11PixelShader> ps; ComPtr<ID3D11Buffer> args;
@@ -57,9 +58,10 @@ static void HdrOutPresent(ID3D11Texture2D* back, ID3D11Texture2D* encoded);
 // The replacements of the game's two tone maps and its colour tables, compiled for these numbers and put in the game's way. P: the display's peak over paper white.
 static void HdrOutShaders(ID3D11Device* device, double P, double sceneLevel)
 {
-    int made = 0;
+    int made = 0; static const HdrHookRow newer[3] = { { kHdrGameShaders240[0].hash, kHdrGameShaders240[0].size, kHdrGameShaders240[0].name }, { kHdrGameShaders240[1].hash, kHdrGameShaders240[1].size, kHdrGameShaders240[1].name }, { kHdrGameShaders240[2].hash, kHdrGameShaders240[2].size, kHdrGameShaders240[2].name } };
+    if (GameNew()) g_hdrHook.rows = newer;
     for (int i = 0; i < 3; ++i) {
-        D3D_SHADER_MACRO m[7]; HdrMacroText t; HdrMacros(m, &t, P, g_out.shoulder, sceneLevel, i == 1, P > 1.0001, true); ComPtr<ID3DBlob> err;
+        D3D_SHADER_MACRO m[8]; HdrMacroText t; HdrMacros(m, &t, P, g_out.shoulder, sceneLevel, i == 1, g_out.on || P > 1.0001, true, GameNew()); ComPtr<ID3DBlob> err;   // (under HDR always with the part above the shoulder: paper white may be at the peak now and lower later)
         const char* src = i == 2 ? kHdrLut : kHdrTonemap; const size_t len = i == 2 ? sizeof kHdrLut - 1 : sizeof kHdrTonemap - 1;
         HRESULT hr = D3DCompile(src, len, kHdrGameShaders[i].name, m, nullptr, "main", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &g_hdrHook.blob[i], &err);
         if (FAILED(hr)) { g_hdrHook.blob[i].Reset(); Log("HDR output: the replacement of %s does not compile (0x%08lx): %s", kHdrGameShaders[i].name, hr, err ? (const char*)err->GetBufferPointer() : ""); } else ++made;
@@ -74,6 +76,20 @@ static void HdrOutPlain(ID3D11Device* device)
     Log("HDR output: not on; for F4RHI_DLSS_HDR the game's tone map and colour tables are replaced by the same arithmetic without negative values");
     HdrOutShaders(device, 1.0, 1.0);
 }
+// F4RHI_HDR_PAPERWHITE times F4RHI_HDR_BRIGHTNESS, at the start and while the game runs: white of the scene, of the interface when F4RHI_HDR_UI does not name its own, and the
+// peak over it, which the replaced tone map and colour tables take from b11.
+static void HdrOutPaper()
+{
+    char e[32]; double v = f4opt::Env("F4RHI_HDR_PAPERWHITE", e, sizeof e) && atof(e) > 0 ? atof(e) : 200; if (f4opt::Env("F4RHI_HDR_BRIGHTNESS", e, sizeof e) && atof(e) > 0) v *= atof(e) / 100; v = v < 40 ? 40 : v > 1000 ? 1000 : v;
+    g_out.paper = v; if (!g_out.uiNamed) g_out.ui = v; g_out.peak = g_out.peakAsked < v ? v : g_out.peakAsked;
+    N11_SetTuning(2, (float)(g_out.peak / g_out.paper)); N11_SetTuning(3, (float)pow(g_out.paper / g_out.ui, 1.0 / 2.2));
+}
+static void HdrOutLive(bool say)   // from ColourTick: at once after a change in the menu, and every 30 frames
+{
+    static double said = 0; if (!g_out.on) return;
+    HdrOutPaper(); if (!said) said = g_out.paper;
+    if (say && g_out.paper != said) { said = g_out.paper; Log("HDR output: paper white %.0f nits now (F4RHI_HDR_BRIGHTNESS), interface white %.0f nits, peak %.0f nits, %.3f x paper white", g_out.paper, g_out.ui, g_out.peak, g_out.peak / g_out.paper); }
+}
 // After them: what the display said, what the swap chain became, and the replacement shaders.
 static void HdrOutAfter(IDXGISwapChain* layerChain, ID3D11Device* device)
 {
@@ -83,10 +99,9 @@ static void HdrOutAfter(IDXGISwapChain* layerChain, ID3D11Device* device)
     else Log("HDR output: the display the window is on was not found among the adapters' outputs");
     if (!mode) { Log("HDR output: off: %s. The game runs as without F4RHI_HDR (swap chain format %u). Windows' own setting is not touched: switch HDR on there (Settings, System, Display) and start the game again", n.outputFound && n.colorSpace == 12 ? "the system refused the HDR swap chain (see the line above)" : "HDR is not active on this display", n.format); return; }
     char e[32]; auto num = [&e](const char* name, double otherwise) { return f4opt::Env(name, e, sizeof e) && atof(e) > 0 ? atof(e) : otherwise; };
-    g_out.paper = num("F4RHI_HDR_PAPERWHITE", 200); if (g_out.paper < 40) g_out.paper = 40; if (g_out.paper > 1000) g_out.paper = 1000;
-    g_out.ui = num("F4RHI_HDR_UI", g_out.paper); if (g_out.ui < 40) g_out.ui = 40; if (g_out.ui > 1000) g_out.ui = 1000;
+    g_out.ui = num("F4RHI_HDR_UI", 0); g_out.uiNamed = g_out.ui > 0; if (g_out.ui < 40) g_out.ui = 40; if (g_out.ui > 1000) g_out.ui = 1000;
     const double reported = n.maxNits >= 100 && n.maxNits <= 10000 ? n.maxNits : 0; const bool named = f4opt::Env("F4RHI_HDR_PEAK", e, sizeof e) && atof(e) > 0;
-    g_out.peak = named ? atof(e) : reported ? reported : 1000; if (g_out.peak < g_out.paper) g_out.peak = g_out.paper; if (g_out.peak > 10000) g_out.peak = 10000;
+    g_out.peakAsked = named ? atof(e) : reported ? reported : 1000; if (g_out.peakAsked > 10000) g_out.peakAsked = 10000; HdrOutPaper();
     g_out.shoulder = num("F4RHI_HDR_SHOULDER", 0.5); if (g_out.shoulder < 0.05) g_out.shoulder = 0.05; if (g_out.shoulder > 0.95) g_out.shoulder = 0.95;
     g_out.gamut = GetEnvironmentVariableA("F4RHI_HDR_GAMUT", e, sizeof e) ? atof(e) : 0; if (g_out.gamut < 0) g_out.gamut = 0; if (g_out.gamut > 1) g_out.gamut = 1;
     g_out.srgb = EnvIs("F4RHI_HDR_GAMMA", "srgb"); g_out.tonemap = !EnvIs("F4RHI_HDR_TONEMAP", "0"); g_out.shotFloat = EnvIs("F4RHI_HDR_SHOTFLOAT", "1"); g_out.uiClamp = !EnvIs("F4RHI_HDR_UICLAMP", "0");

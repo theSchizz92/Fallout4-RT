@@ -5,13 +5,24 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please try the newest version of [1.4](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) (or of [Fallout Classic](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic)) first. Older ones get no more fixes.
+        Please try the newest version from the [releases page](https://github.com/theSchizz92/Fallout4-RT/releases) (or of [Fallout Classic](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic)) first. Older ones get no more fixes.
   - type: input
     id: version
     attributes:
       label: "Version"
       description: "The first line of `f4rhi.log`, which lies beside `f4rhi.dll` in the game folder. The number is also at the top of the options window (F10). No number there means older than 1.4; then say which branch you built, and when."
-      placeholder: "f4rhi 1.4.0 loaded (commit 1a2b3c4d, built Dec 30 2026)"
+      placeholder: "f4rhi 2.0.0 loaded (commit 1a2b3c4d, built Jan 1 2027)"
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: "Version of Fallout 4"
+      description: "The setup shows it (Install.cmd)."
+      options:
+        - "1.11.240 (what Steam installs today)"
+        - "1.10.163"
+        - "I don't know"
     validations:
       required: true
   - type: input

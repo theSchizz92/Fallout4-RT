@@ -104,6 +104,16 @@ def expected_blocks():
     return blocks
 
 
+def expected_for(count):
+    """The blocks of a package that has `count` of them. 1.11.240 has one image space block more than 1.10.163, before
+    the cinematic tone map (found by Afterglow, https://github.com/local-ai-demon/afterglow, MIT)."""
+    blocks = expected_blocks()
+    if count == len(blocks) + 1:
+        at = [b[1] for b in blocks].index("HDRTonemapBlendCinematic")
+        blocks.insert(at, ("ImageSpace", "Added1_11", blocks[at][2]))
+    return blocks
+
+
 # Opcodes of the shader chunk's token stream (d3d11TokenizedProgramFormat.hpp numbering).
 OP_CUSTOMDATA = 53
 OP_DCL_RESOURCE, OP_DCL_CONSTANT_BUFFER, OP_DCL_SAMPLER = 88, 89, 90

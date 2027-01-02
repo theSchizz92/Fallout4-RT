@@ -10,18 +10,21 @@
 param([ValidateSet('', 'install', 'remove')][string]$Do = '', [string]$Game = '', [string]$Records = "$env:LOCALAPPDATA\Fallout4-RT", [string]$Talk = '', [switch]$Look)
 $ErrorActionPreference = 'Stop'
 $tools = Split-Path -Parent $MyInvocation.MyCommand.Path; $files = Join-Path (Split-Path -Parent $tools) 'files'
-$wanted = '1.10.163.0'; $shaders = 'f4rhi_shaders.bin'; $plan = 'f4rhi_pso_plan.bin'; $loader = 'X3DAudio1_7.dll'; $other = 'X3DAudio1_7_mod.dll'
+# The versions of the game the renderer runs in: how many shaders each has and the checksum of its shader package. Stamp: the exe's own time stamp, where the renderer knows that one exe only (rhi\game.h)
+$known = [ordered]@{ '1.10.163.0' = @{ Count = 2013; Package = 'b8ddf1ce40d90636104f5b54f2f0b307'; Stamp = 0 }; '1.11.240.0' = @{ Count = 2016; Package = '83c71550525a5ca952ba711c06f48679'; Stamp = 0x6a727fcc } }
+$runs = 'The renderer runs in version 1.10.163 and in version 1.11.240.'; $shaders = 'f4rhi_shaders.bin'; $plan = 'f4rhi_pso_plan.bin'; $loader = 'X3DAudio1_7.dll'; $other = 'X3DAudio1_7_mod.dll'
 $release = if (Test-Path "$tools\version.txt") { (Get-Content "$tools\version.txt" -TotalCount 1).Trim() } else { 'test' }
 
 function Tell([int]$Percent, [string]$Text) { $line = "$Percent|$Text"; if ($Talk) { [IO.File]::AppendAllText($Talk, "$line`n") } else { $line } }
 function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 function Get-Version([string]$Folder) { $exe = [IO.Path]::Combine($Folder, 'Fallout4.exe'); if (Test-Path -LiteralPath $exe) { $v = (Get-Item -LiteralPath $exe).VersionInfo; '{0}.{1}.{2}.{3}' -f $v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart } }
+function Get-Stamp([string]$Folder) { $f = [IO.File]::Open([IO.Path]::Combine($Folder, 'Fallout4.exe'), 'Open', 'Read', 'ReadWrite'); try { $h = New-Object byte[] 4096; [void]$f.Read($h, 0, 4096); [BitConverter]::ToUInt32($h, [BitConverter]::ToInt32($h, 60) + 8) } finally { $f.Dispose() } }
 function Get-Record([string]$Folder) {   # one record for each game folder
     $sha = [Security.Cryptography.SHA256]::Create(); $id = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Folder.ToUpperInvariant()))).Replace('-', '').Substring(0, 16)
     Join-Path $Records "installed_$id.txt"
 }
 function Read-Record([string]$Path) { $r = @{}; if (Test-Path -LiteralPath $Path) { foreach ($l in [IO.File]::ReadAllLines($Path)) { $p = $l.Split('|'); if ($p.Count -eq 2) { $r[$p[1]] = $p[0] } } }; $r }
-function Find-Games {   # Steam, GOG and the old disc version, the supported version first
+function Find-Games {   # Steam, GOG and the old disc version, the supported versions first
     $found = @(); $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
     if ($steam) { $libs = @($steam); $list = [IO.Path]::Combine($steam, 'steamapps\libraryfolders.vdf')   # (not Join-Path here: it fails for a drive that is gone, and Steam goes on listing those)
         if (Test-Path -LiteralPath $list) { $libs += [regex]::Matches([IO.File]::ReadAllText($list), '"path"\s+"([^"]+)"') | ForEach-Object { $_.Groups[1].Value.Replace('\\', '\') } }
@@ -29,7 +32,7 @@ function Find-Games {   # Steam, GOG and the old disc version, the supported ver
     foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\GOG.com\Games\1998527297', 'HKLM:\SOFTWARE\WOW6432Node\Bethesda Softworks\Fallout4') {
         $p = Get-ItemProperty $k -ErrorAction SilentlyContinue; foreach ($n in 'path', 'installed path') { if ($p.$n) { $found += $p.$n } } }
     $found = @($found | ForEach-Object { $_.Replace('/', '\').TrimEnd('\') } | Where-Object { try { Get-Version $_ } catch {} } | Select-Object -Unique)
-    @($found | Where-Object { (Get-Version $_) -eq $wanted }) + @($found | Where-Object { (Get-Version $_) -ne $wanted })
+    @($found | Where-Object { $known.Contains((Get-Version $_)) }) + @($found | Where-Object { -not $known.Contains((Get-Version $_)) })
 }
 function Test-Folder([string]$Folder) {   # throws a sentence for the player
     if (-not $Folder -or -not (Test-Path -LiteralPath ([IO.Path]::Combine($Folder, 'Fallout4.exe')))) { throw 'There is no Fallout4.exe in this folder. Choose the folder that has Fallout4.exe in it.' }
@@ -37,27 +40,27 @@ function Test-Folder([string]$Folder) {   # throws a sentence for the player
     try { $probe = Join-Path $Folder ('f4rt_' + [guid]::NewGuid().ToString('N')); [IO.File]::WriteAllText($probe, ''); [IO.File]::Delete($probe) }
     catch { throw 'Windows does not let this setup write into the game folder. Close this window, right-click Install.cmd and choose "Run as administrator".' }
 }
-function Invoke-Shaders([string]$Work) {   # your game's shaders for Direct3D 12: the same tools and the same file as in a build from the source
-    $python = Join-Path $tools 'python\python.exe'; $scripts = Join-Path $tools 'devtools\shaders'
+function Invoke-Shaders([string]$Work, [string]$Version) {   # your game's shaders for Direct3D 12: the same tools and the same file as in a build from the source
+    $of = $known[$Version]; $python = Join-Path $tools 'python\python.exe'; $scripts = Join-Path $tools 'devtools\shaders'
     foreach ($n in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'F4SHADER_*' -or $_.Name -like 'PYTHON*' })) { Remove-Item "env:$($n.Name)" }
     $env:F4SHADER_WORK = $Work; $env:F4_DXC = Join-Path $tools 'dxc\dxc.exe'; $jobs = [Math]::Max(1, [Environment]::ProcessorCount - 2)
     $steps = @(
         @(8, 'Reading the shaders of your game', 'extract.py', '--game', $Game, '--out', $Work), @(12, 'Translating the shaders', 'pipeline.py', 'decompile'),
-        @(35, 'Building 2,013 shaders for Direct3D 12', 'pipeline.py', 'compile', '--dxc-only', '--jobs', "$jobs"), @(78, 'Building the water shaders', 'fwd.py', 'write', '--families', 'Water'),
+        @(35, ('Building {0:N0} shaders for Direct3D 12' -f $of.Count), 'pipeline.py', 'compile', '--dxc-only', '--jobs', "$jobs"), @(78, 'Building the water shaders', 'fwd.py', 'write', '--families', 'Water'),
         @(80, 'Building the water shaders', 'fwd.py', 'compile', '--jobs', "$jobs"), @(82, 'Checking the water shaders', 'fwd.py', 'static'),
         @(84, 'Packing and checking the shaders', 'package.py', 'build', '--work', $Work, '--fwd', 'fwd/dxil', '--out', "$Work\$shaders"))
-    # (never "Verify integrity of game files" as advice: Steam then puts in the newest version of the game, which the renderer does not run in)
-    $again = 'Put the one of version 1.10.163 back, then try again: the guide on our front page shows how to get it from Steam. Do not use Steam''s "Verify": it installs the newest version.'
+    # (never "Verify integrity of game files" as advice: Steam then puts in the newest version of the game, which the renderer may not run in)
+    $again = if ($Version -ne '1.10.163.0') { "Put the one of version $($Version -replace '\.0$') back, then try again." } else { 'Put the one of version 1.10.163 back, then try again: the guide on our front page shows how to get it from Steam. Do not use Steam''s "Verify": it installs the newest version.' }
     foreach ($s in $steps) {
         Tell $s[0] $s[1]; $log = & { $ErrorActionPreference = 'Continue'; & $python -I -B (Join-Path $scripts $s[2]) @($s | Select-Object -Skip 3) 2>&1 | ForEach-Object { "$_" } }; $code = $LASTEXITCODE
         [IO.File]::AppendAllText("$Records\setup.log", "== $($s[2..9] -join ' ')`r`n$($log -join "`r`n")`r`n")
         if ($code -eq 3 -and $s[2] -eq 'extract.py') { throw "Data\Fallout4 - Shaders.ba2 is missing or damaged. $again" }
         if ($code -eq 4 -and $s[2] -eq 'extract.py') { throw "Data\Fallout4 - Shaders.ba2 is from another version of the game than Fallout4.exe. $again" }
         if ($code) { throw "The shaders could not be prepared ($($s[2]), code $code). The details are in $Records\setup.log" }
-        if ($s[2] -eq 'extract.py' -and ([IO.File]::ReadAllText("$Work\manifest.json") -notmatch 'b8ddf1ce40d90636104f5b54f2f0b307')) { throw "Data\Fallout4 - Shaders.ba2 is from another version of the game than Fallout4.exe. $again" }
+        if ($s[2] -eq 'extract.py' -and ([IO.File]::ReadAllText("$Work\manifest.json") -notmatch $of.Package)) { throw "Data\Fallout4 - Shaders.ba2 is from another version of the game than Fallout4.exe. $again" }
     }
     $f = [IO.File]::OpenRead("$Work\$shaders"); try { $h = New-Object byte[] 16; [void]$f.Read($h, 0, 16) } finally { $f.Dispose() }
-    if ([BitConverter]::ToUInt32($h, 12) -ne 2013) { throw "The shader file is not complete. The details are in $Records\setup.log" }
+    if ([BitConverter]::ToUInt32($h, 12) -ne $of.Count) { throw "The shader file is not complete. The details are in $Records\setup.log" }
 }
 function Invoke-Plan([string]$Work) {   # what the first start prepares; without it the game runs too, with stutters in new places, so a failure here stops nothing
     Tell 87 'Listing what your graphics card has to prepare'; $log = & { $ErrorActionPreference = 'Continue'; & (Join-Path $tools 'python\python.exe') -I -B (Join-Path $tools 'devtools\pso_scan.py') auto (Join-Path $Game 'Data') "$Work\$plan" 2>&1 | ForEach-Object { "$_" } }
@@ -66,7 +69,9 @@ function Invoke-Plan([string]$Work) {   # what the first start prepares; without
 }
 function Install-All {
     Tell 2 'Checking the game'; Test-Folder $Game; $v = Get-Version $Game
-    if ($v -ne $wanted) { throw "This is Fallout 4 $v. The renderer needs version 1.10.163, the one before the 2024 update. Nothing was changed." }
+    if (-not $known.Contains($v)) { throw "This is Fallout 4 $v. $runs Nothing was changed." }
+    if ($known[$v].Stamp -and (Get-Stamp $Game) -ne $known[$v].Stamp) { throw "This Fallout4.exe says that it is version $($v -replace '\.0$'), but it is not the one Steam installs. The renderer knows only that one. Nothing was changed." }
+    if (-not (Test-Path -LiteralPath (Join-Path $Game 'Data\Fallout4 - Shaders.ba2'))) { throw 'The file Data\Fallout4 - Shaders.ba2 is not in this folder. Choose the folder that holds Fallout4.exe and the whole "Data" folder. If you downloaded the parts of an older version one by one, copy them together into one folder first.' }
     $path = Get-Record $Game; $was = Read-Record $path; $mine = @(Get-ChildItem -LiteralPath $files -File | ForEach-Object Name | Where-Object { $_ -ne $loader })
     if ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $Game 'Fallout4.exe'))).Contains('f4rhi.dll')) { throw 'Fallout4.exe here is one you built yourself for an earlier version of the renderer. Put the original Fallout4.exe back and delete f4rhi.dll, then try again.' }
     foreach ($n in $mine + $shaders + $plan) { $at = Join-Path $Game $n
@@ -75,7 +80,7 @@ function Install-All {
     $work = Join-Path ([IO.Path]::GetTempPath()) ('f4rt_' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $work | Out-Null
     $back = Join-Path $work 'back'; New-Item -ItemType Directory $back | Out-Null; $done = @(); $moved = $false
     try {
-        Invoke-Shaders $work; Invoke-Plan $work; Tell 95 'Copying the files'; Test-Folder $Game; $now = @{}; $made = @($shaders) + @($plan | Where-Object { Test-Path -LiteralPath "$work\$_" })
+        Invoke-Shaders $work $v; Invoke-Plan $work; Tell 95 'Copying the files'; Test-Folder $Game; $now = @{}; $made = @($shaders) + @($plan | Where-Object { Test-Path -LiteralPath "$work\$_" })
         # the loader comes last: without it the game is the one it was
         foreach ($n in $mine + $made + $loader) {
             $from = if ($n -in $made) { "$work\$n" } else { Join-Path $files $n }; $at = Join-Path $Game $n; $hash = Get-Hash $from
@@ -124,8 +129,8 @@ $go = Add-Part Button 'Install' 16 220 150 34; $off = Add-Part Button 'Remove' 1
 $script:run = $null; $script:said = ''
 function Show-State {
     $g = $box.Text.Trim().TrimEnd('\'); $v = if ($g) { try { Get-Version $g } catch {} }; $in = $v -and (Read-Record (Get-Record $g)).Count
-    $state.Text = if (-not $v) { 'No Fallout4.exe in this folder.' } elseif ($v -ne $wanted) { "This is version $v. The renderer needs 1.10.163, the version before the 2024 update." } elseif ($in) { "Version $v. The renderer is installed here. Install again puts in this version ($release)." } else { "Version $v, the right one. The renderer is not installed here yet." }
-    $go.Enabled = $v -eq $wanted -and -not $script:run; $off.Enabled = [bool]$in -and -not $script:run; $pick.Enabled = $box.Enabled = -not $script:run
+    $state.Text = if (-not $v) { 'No Fallout4.exe in this folder.' } elseif (-not $known.Contains($v)) { "This is version $v. $runs" } elseif ($in) { "Version $v. The renderer is installed here. Install again puts in this version ($release)." } else { "Version $v, the right one. The renderer is not installed here yet." }
+    $go.Enabled = $v -and $known.Contains($v) -and -not $script:run; $off.Enabled = [bool]$in -and -not $script:run; $pick.Enabled = $box.Enabled = -not $script:run
 }
 function Start-Work([string]$What) {
     $script:said = [IO.Path]::GetTempFileName(); $say.Text = ''; $bar.Value = 0

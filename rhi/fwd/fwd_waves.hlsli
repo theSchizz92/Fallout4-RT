@@ -105,7 +105,7 @@ float3 F4WaterTop(float4 svPosition, float3 water)
 {
     if (f4wave_mat <= 0.0) return water;
     float3 mat = t1.SampleLevel(s1, (svPosition.xy + f4wave_pixels) * cb0[0].xy, 0.0).xyz;      // the lit scene without the water
-    float3 sun = cb0[1].x * cb12[0].xyz + cb0[1].y * cb12[1].xyz + cb0[1].z * cb12[2].xyz;
+    float3 sun = cb0[F4FWD_WATER_SUN].x * cb12[0].xyz + cb0[F4FWD_WATER_SUN].y * cb12[1].xyz + cb0[F4FWD_WATER_SUN].z * cb12[2].xyz;
     float light = dot(normalize(float3(-f4wave_matSlope, 1.0)), sun) / max(sun.z, 0.15);
     return lerp(water, mat * clamp(lerp(1.0, light, 0.6), 0.6, 1.5), f4wave_mat * 0.92);
 }

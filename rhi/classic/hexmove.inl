@@ -111,7 +111,7 @@ static void Hook()
 
 // ---- handles, people, doors (main thread) ----
 static void Drop(void* ref) { if (ref && (InterlockedDecrement(&At<long>(ref, 0x28)) & 0x3ff) == 0) { void* const o = static_cast<char*>(ref) + 0x20; (*reinterpret_cast<void (***)(void*)>(o))[1](o); } }
-static char* Held(UINT handle) { void* ref = nullptr; __try { reinterpret_cast<void (*)(const UINT*, void**)>(Exe() + 0x23870)(&handle, &ref); } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; } return static_cast<char*>(ref); }   // with a reference: Drop it
+static char* Held(UINT handle) { void* ref = nullptr; __try { if (GameNew()) reinterpret_cast<void (*)(void**, UINT*)>(Exe() + 0x21e490)(&ref, &handle); else reinterpret_cast<void (*)(const UINT*, void**)>(Exe() + 0x23870)(&handle, &ref); } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; } return static_cast<char*>(ref); }   // with a reference: Drop it
 static UINT HandleOf(void* ref) { UINT h = 0; __try { reinterpret_cast<UINT* (*)(void*, UINT*)>(Exe() + 0x411410)(ref, &h); } __except (EXCEPTION_EXECUTE_HANDLER) {} return h; }
 struct Somebody { UINT handle, form; V3 at; }; static std::vector<Somebody> people; struct Door { UINT handle; V3 at, a, b; float turn; bool shut, locked, load; }; static std::vector<Door> doors, doorsNew;
 static int PeopleRaw(Somebody* out, int most)

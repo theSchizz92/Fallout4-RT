@@ -42,7 +42,7 @@ class Package:
         self.data = data
         blocks, problem = inv.walk(data)
         self.problem = problem
-        expected = inv.expected_blocks()
+        expected = inv.expected_for(len(blocks))
         self.named = len(blocks) == len(expected)
         self.shaders = []
         self.by_fnv = {}

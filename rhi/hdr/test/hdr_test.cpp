@@ -185,7 +185,7 @@ static std::vector<double> Read(Gpu& g, Tex& t)
 static std::vector<unsigned char> ReadFile(const std::string& path) { std::vector<unsigned char> b; FILE* f = nullptr; if (fopen_s(&f, path.c_str(), "rb") || !f) return b; fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); b.resize(n > 0 ? n : 0); if (n > 0 && fread(b.data(), 1, n, f) != (size_t)n) b.clear(); fclose(f); return b; }
 static ComPtr<ID3D11PixelShader> Replacement(Gpu& g, int which, double P, double shoulder, double scene, bool positive = false)
 {
-    D3D_SHADER_MACRO m[7]; HdrMacroText t; HdrMacros(m, &t, P, shoulder, scene, which == 1, P > 1.0001, positive);
+    D3D_SHADER_MACRO m[8]; HdrMacroText t; HdrMacros(m, &t, P, shoulder, scene, which == 1, P > 1.0001, positive);
     ComPtr<ID3DBlob> b = Compile(which == 2 ? kHdrLut : kHdrTonemap, which == 2 ? sizeof kHdrLut - 1 : sizeof kHdrTonemap - 1, "main", "ps_5_0", m); ComPtr<ID3D11PixelShader> ps;
     if (b) g.dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &ps); return ps;
 }
@@ -257,6 +257,12 @@ static void PartShaders(Gpu& g, const std::string& blobs)
                 if (over && keep == 1) { double clip[3], got[3], L, C, H, L1, C1, H1; for (int k = 0; k < 3; ++k) { clip[k] = fmin(fmax(game[k], 0), 1); got[k] = m[i + k]; } hdrm::OkLch(clip, &L, &C, &H); hdrm::OkLch(got, &L1, &C1, &H1); if (L > 0.1 && C / L > 0.02) { double d = fabs(H - H1); if (d > 180) d = 360 - d; worstHue = fmax(worstHue, d); ++hues; } } }
             Check(worst < 2e-3 && worstLow < 1e-6 && (keep < 1 || (worstHue < 0.1 && hues > 1000)), "%s, %s, colour match %s: against the CPU arithmetic within %.1e; under the shoulder no difference from 0 %% (%.1e)%s", variant ? "fade variant" : "tone map", s.name, k11 == 0 ? "not given (100 %)" : keep == 1 ? "100 %" : "60 %", worst, worstLow, keep == 1 ? "; hue is the game's" : ""); }
         keepAt(0);
+        {   // the peak from b11 (F4RHI_HDR_BRIGHTNESS changed while the game runs): compiled for 2 x and told 5 x is compiled for 5 x; also compiled for 1 x with the extension
+            auto told = [&g](float z) { const float v[4] = { 1, 0, z, 0 }; ComPtr<ID3D11Buffer> b = MakeCb(g, v, 16); ID3D11Buffer* p = b.Get(); g.ctx->PSSetConstantBuffers(11, 1, &p); };
+            for (double made : { 2.0, 1.00011 }) { ComPtr<ID3D11PixelShader> other = Replacement(g, variant, made, 0.5, 1.0); if (!other) return; told(5); Draw(g, other.Get(), outA, srv, 4, smp, 4, cb.Get(), 2); std::vector<double> m = Read(g, outA); double worst = 0;
+                for (size_t i = 0; i < m.size(); ++i) worst = fmax(worst, fabs(m[i] - w[i]) / fmax(fabs(w[i]), 0.05));
+                Check(worst < 2e-5, "%s, %s, compiled for %.0f x and told 5 x: the picture of the shader compiled for 5 x (%.1e)", variant ? "fade variant" : "tone map", s.name, made, worst); }
+            keepAt(0); }
         // (d) nothing below 0 (what the DLL compiles in): otherwise the same picture
         for (double P : { 1.0, 5.0 }) { ComPtr<ID3D11PixelShader> plain = Replacement(g, variant, P, 0.5, 1.0), held = Replacement(g, variant, P, 0.5, 1.0, true); if (!plain || !held) return;
             Draw(g, plain.Get(), outA, srv, 4, smp, 4, cb.Get(), 2); std::vector<double> p = Read(g, outA); Draw(g, held.Get(), outA, srv, 4, smp, 4, cb.Get(), 2); std::vector<double> q = Read(g, outA); double worst = 0, least = 0; size_t below = 0;
@@ -284,6 +290,10 @@ static void PartShaders(Gpu& g, const std::string& blobs)
     Draw(g, lutWide.Get(), outA, ls, 7, smp, 7, lutCb.Get(), 2); std::vector<double> lw = Read(g, outA);
     Draw(g, lutUi.Get(), outA, ls, 7, smp, 7, lutCb.Get(), 2); std::vector<double> lu = Read(g, outA);
     Draw(g, lutSame.Get(), outA, ls, 7, smp, 7, lutCb.Get(), 2); std::vector<double> l1 = Read(g, outA);
+    {   // the same numbers from b11: compiled for 2 x with interface white = paper white, told 5 x and (200 / 300)^(1/2.2)
+        ComPtr<ID3D11PixelShader> other = Replacement(g, 2, 2.0, 0.5, 1.0); if (!other) return; const float v[4] = { 0, 0, 5, (float)pow(200.0 / 300.0, 1 / 2.2) }; ComPtr<ID3D11Buffer> b = MakeCb(g, v, 16); ID3D11Buffer* p = b.Get(), *none = nullptr; g.ctx->PSSetConstantBuffers(11, 1, &p);
+        Draw(g, other.Get(), outA, ls, 7, smp, 7, lutCb.Get(), 2); std::vector<double> m = Read(g, outA); g.ctx->PSSetConstantBuffers(11, 1, &none); double worst = 0; for (size_t i = 0; i < m.size(); ++i) worst = fmax(worst, fabs(m[i] - lu[i]));
+        Check(worst < 1e-5, "colour tables: compiled for 2 x and told 5 x and another interface white: the picture of the shader compiled for those (%.1e)", worst); }
     if (have) {
         Draw(g, game[2].Get(), outB, ls, 7, smp, 7, lutCb.Get(), 2); std::vector<double> gl = Read(g, outB);
         Draw(g, game[2].Get(), outB, ln, 7, smp, 7, lutCb.Get(), 2); std::vector<double> gn = Read(g, outB);

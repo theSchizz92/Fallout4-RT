@@ -93,6 +93,7 @@ frame, so stages 1 and 2 keep working on them. The pause menu's blur gets its ow
 | Sunbeams (2) | DS 1, copied to RT 19 | Stretched depth | (S), (G) |
 | Depth of field (6, 7) | DS 1; RT 70 / 68 | Stretched depth, ratio 1: colour and depth share one coordinate again. The split-screen variant's `1 / ratio` constant becomes 1 | (S), (G) |
 | Motion blur (10; `bMBEnable`) | RT 32 | Stretched motion (bilinear). Vectors are fractions of the picture, so they stay valid | (S), (G) |
+| Refraction (5: heat above a fire, cloaked bodies) | RT 14, drawn at render size in `RenderNormals` 0x14282e820 | Stretched, on frames that drew some (the game's flag exe+0x6733409). Left out at first: the shimmer then lay to the upper left of its fire, at two thirds of its place in quality mode (seen by a player, 1 January 2027) | (S), (G) |
 | Radial blur, full-screen blur, get-hit, full-screen colour, LUT | colour | Ratio 1 (get-hit and bokeh take no ratio at all today, so they are wrong at ratio < 1 and right at 1) | (S) |
 | 3D interface before anti-aliasing | RT 1, DS 1 (cleared by default), own G-buffer | Whole viewport, no jitter. **Not anti-aliased any more**: it used to pass through the temporal slot (DLSS). Section 9, risk 1 | (S), (G) |
 | Temporal AA slot (18) | RT 32, DS 1, RT 30, history | The game's pass still draws (its state changes are what the next passes expect; skipping it broke loading from the menu). `F4RHI_DlssGame` then writes the pass's **source** over its output: nothing of the game's temporal filter reaches the screen. Its history targets are written and never shown | built, (G) |
@@ -103,7 +104,7 @@ frame, so stages 1 and 2 keep working on them. The pause menu's blur gets its ow
 The stretch: depth is read into a 32-bit float copy and written back through `SV_Depth` with the nearest sample
 (depth test "always", stencil off); RT 32, RT 30 and RT 15 (the VATS target, section 9 risk 5) are copied and drawn
 back bilinearly. Five small draws and three copies a frame (about 0.1 ms by the unit costs of `gpu_cost_4k.md`).
-`F4RHI_DLSS_HDR_STRETCH=<mask>` (1 depth, 2 motion, 4 mask, 8 VATS target; default 15) leaves some out for diagnosis.
+`F4RHI_DLSS_HDR_STRETCH=<mask>` (1 depth, 2 motion, 4 mask, 8 VATS target, 16 refraction; default 31) leaves some out for diagnosis.
 
 ## 4. DLSS inputs in the new position
 

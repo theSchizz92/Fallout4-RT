@@ -60,15 +60,19 @@ function Build-Set([string]$tag, [string[]]$more) {
     $blob = New-Object System.IO.MemoryStream
     foreach ($v in $variants) {
         if (-not $originals.ContainsKey($v.Name)) { throw "$($v.Name) is not in ggx_originals.tsv (run make_table.ps1 -Refresh)" }
-        $d = @('/DDF_MODEL=1')
+        $o = $originals[$v.Name]
+        # 1.11.240 lays out the constants of the pixel shaders differently (DF_AE); a shader both games share needs one build
+        foreach ($ae in @(0, 1)) {
+        if ($ae -and ($o.Count -lt 8 -or $o[6] -eq $o[4])) { continue }
+        $d = @('/DDF_MODEL=1'); if ($ae -and $v.Stage -eq 'ps') { $d += '/DDF_AE=1' }
         foreach ($define in @($v.Defines) + @($more)) { if ($define) { $d += if ($define.Contains('=')) { "/D$define" } else { "/D$define=1" } } }
-        $cso = Join-Path $dir "$($v.Name).cso"
+        $cso = Join-Path $dir "$($v.Name)$(if ($ae) { '_ae' }).cso"
         & $fxc.FullName /nologo /T "$($v.Stage)_5_0" /E main /O3 @d /Fo $cso (Join-Path $lighting $v.Source) | Out-Null
         if ($LASTEXITCODE) { throw "fxc failed: $($v.Name) [$tag]" }
         $bytes = [IO.File]::ReadAllBytes($cso)
-        $o = $originals[$v.Name]
-        $rows.Add([pscustomobject]@{ Hash = [Convert]::ToUInt64($o[4], 16); OriginalSize = [uint32]$o[5]; Compute = [uint32]($v.Stage -eq 'cs'); Offset = [uint32]$blob.Length; Size = [uint32]$bytes.Length; Name = $v.Name })
+        $rows.Add([pscustomobject]@{ Hash = [Convert]::ToUInt64($o[4 + 2 * $ae], 16); OriginalSize = [uint32]$o[5 + 2 * $ae]; Compute = [uint32]($v.Stage -eq 'cs'); Offset = [uint32]$blob.Length; Size = [uint32]$bytes.Length; Name = $v.Name })
         $blob.Write($bytes, 0, $bytes.Length)
+        }
     }
     $head = 12 + 64 * $rows.Count
     $pack = New-Object System.IO.MemoryStream

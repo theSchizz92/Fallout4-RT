@@ -197,6 +197,7 @@ the HUD is given in the swap chain's encoding. Treat as untested.
 |---|---|---|
 | `F4RHI_HDR` | unset (off) | `1` / `hdr10`: HDR10 when the display reports HDR active, else SDR as before. `scrgb`: the same with scRGB. `force`, `forcescrgb`: tests, the display's report is ignored |
 | `F4RHI_HDR_PAPERWHITE` | 200 | nits of the game's white (40 to 1000) |
+| `F4RHI_HDR_BRIGHTNESS` | 100 | percent of it, 50 to 250; live, the row "HDR brightness (%)" |
 | `F4RHI_HDR_PEAK` | the display's reported peak (1000 if it reports none) | nits the highlights extend to |
 | `F4RHI_HDR_UI` | paper white | nits of interface white |
 | `F4RHI_HDR_SHOULDER` | 0.5 | output level (linear, of paper white) up to which the game's curve is kept, 0.05 to 0.95 |

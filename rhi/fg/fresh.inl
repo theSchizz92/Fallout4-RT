@@ -21,7 +21,7 @@ static std::atomic<bool> on{ false };       // for the frame that runs: written 
 static HANDLE go = nullptr; static bool slept = false; static std::atomic<int> lateInRow{ 0 };
 static std::atomic<double> readAt{ 0 }, usedAt{ 0 }, askedAt{ 0 };   // when the messages were last taken; what of it the camera to be drawn has; when the job asked the devices
 static struct Sums { unsigned frames = 0, drawn = 0, messages = 0; double mouse = 0, pad = 0, mouseMost = 0, slept = 0, lists = 0, listsMost = 0; } sums; static std::atomic<unsigned> late{ 0 };
-static char* Lists() { char* const p = *reinterpret_cast<char**>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + 0x5a6bd88); return p && *reinterpret_cast<int*>(p + 0x68) == 1 ? p : nullptr; }   // the thread that runs the lists, while it has a frame's
+static char* Lists() { char* const p = *reinterpret_cast<char**>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + RVA(0x5a6bd88)); return p && *reinterpret_cast<int*>(p + 0x68) == 1 ? p : nullptr; }   // the thread that runs the lists, while it has a frame's
 
 static void Job(void* a)   // on a job thread: 0x140cbe2c0
 {
@@ -53,8 +53,9 @@ static bool FrameStart()
     if (n++ % 30 == 0) {
         char e[8]; const bool want = f4opt::Env("F4RHI_FRESH", e, sizeof e) && atoi(e) != 0 && !off;
         if (want && !tried) {
-            tried = true; static const unsigned char first[] = { 0x48, 0x8b, 0x0d, 0xe1, 0xed, 0xda, 0x04, 0x48, 0x85, 0xc9 }; go = CreateEventA(nullptr, FALSE, FALSE, nullptr);
-            const bool in = go && detour::Call("the job that sets the camera", 0xcbe5b2, 0xcbe2c0, (void*)Job, (void**)&was) && detour::Entry("the main thread's wait for the job lists", 0xcbcfa0, first, sizeof first, (void*)End, &endWas);   // (End does all that function did: what it was is not called)
+            tried = true; static const unsigned char first[] = { 0x48, 0x8b, 0x0d, 0xe1, 0xed, 0xda, 0x04, 0x48, 0x85, 0xc9 }, first2[] = { 0x48, 0x8b, 0x0d, 0x29, 0xc1, 0x6c, 0x02, 0x48, 0x85, 0xc9 }, whole[] = { 0x48, 0x89, 0x5c, 0x24, 0x08 }; go = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+            const bool in = go && (GameNew() ? detour::Entry("the job that sets the camera", 0xbd6850, whole, sizeof whole, (void*)Job, (void**)&was) : detour::Call("the job that sets the camera", 0xcbe5b2, 0xcbe2c0, (void*)Job, (void**)&was))   // (1.11.240 has the whole job in one function: it waits at its start)
+                && detour::Entry("the main thread's wait for the job lists", RVA(0xcbcfa0), VER(first, first2), sizeof first, (void*)End, &endWas);   // (End does all that function did: what it was is not called)
             Log("fresh input: %s", in ? "the wait is taken before the camera is set, and the mouse is read after it (F4RHI_FRESH)" : "the game's code is not as expected: F4RHI_FRESH does nothing"); if (!in) off = true;
         }
         const bool now = want && !off; if (now != on.load()) { Report(); on.store(now, std::memory_order_release); }

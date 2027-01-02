@@ -14,8 +14,8 @@
 extern "C++" { static void GrassFileReady(); }   // options/options_window.inl: the row "Grass distance" goes on if it was off
 namespace fargrass {
 static char* Exe() { static char* const e = reinterpret_cast<char*>(GetModuleHandleA(nullptr)); return e; }
-static char* Manager() { return *reinterpret_cast<char**>(Exe() + 0x58d0a98); }
-static char* Tes() { return *reinterpret_cast<char**>(Exe() + 0x5aa4288); }
+static char* Manager() { return *reinterpret_cast<char**>(Exe() + RVA(0x58d0a98)); }
+static char* Tes() { return *reinterpret_cast<char**>(Exe() + RVA(0x5aa4288)); }
 #pragma pack(push, 1)
 struct FileCell { UINT mark, bytes, world; short x, y; UINT types; };                          // bytes: of the whole record
 struct FileType { UINT id; float wave; unsigned char vertexLighting, uniform, fit, nameLength; UINT groups; };   // the name follows (without "meshes\"), its zero included
@@ -37,11 +37,11 @@ struct CellRead { int types; CellGrass* const* list; };
 static bool ReadCell(const Place& at, int x, int y, CellRead* r)
 {
     __try {
-        const int half = *reinterpret_cast<int*>(Exe() + 0x36d9b50) / 2; r->types = 0; r->list = nullptr;
-        char** slot = reinterpret_cast<char** (__fastcall*)(void*, int, int)>(Exe() + 0x1d2d00)(*reinterpret_cast<void**>(at.tes + 0x18), x - at.x + half, y - at.y + half); char* cell = slot ? *slot : nullptr; if (!cell) return false;
-        int cx = 0, cy = 0; reinterpret_cast<void (__fastcall*)(void*, int*, int*)>(Exe() + 0x3b1080)(cell, &cx, &cy); if (cx != x || cy != y) return false;
+        const int half = *reinterpret_cast<int*>(Exe() + RVA(0x36d9b50)) / 2; r->types = 0; r->list = nullptr;
+        char** slot = reinterpret_cast<char** (__fastcall*)(void*, int, int)>(Exe() + RVA(0x1d2d00))(*reinterpret_cast<void**>(at.tes + 0x18), x - at.x + half, y - at.y + half); char* cell = slot ? *slot : nullptr; if (!cell) return false;
+        int cx = 0, cy = 0; reinterpret_cast<void (__fastcall*)(void*, int*, int*)>(Exe() + RVA(0x3b1080))(cell, &cx, &cy); if (cx != x || cy != y) return false;
         char* extra = *reinterpret_cast<char**>(cell + 0x48); if (!extra) return false;
-        char* list = reinterpret_cast<char* (__fastcall*)(void*, bool)>(Exe() + 0x99210)(extra, false); if (!list) return true;
+        char* list = reinterpret_cast<char* (__fastcall*)(void*, bool)>(Exe() + RVA(0x99210))(extra, false); if (!list) return true;
         r->list = *reinterpret_cast<CellGrass* const**>(list); r->types = (int)*reinterpret_cast<UINT*>(list + 0x10); return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
@@ -95,8 +95,8 @@ static void MakeTick()   // one loaded block after the other: go there, wait unt
     }
     if (!mk.on) return; Place p; const double now = NowMs(); if (!Here(&p)) return;   // (the first outdoor place starts it: the console list or a save brings the game there)
     bool& sent = mk.sent; double& sentAt = mk.sentAt, & frameAt = mk.frameAt, & freeAt = mk.freeAt; if (now - frameAt > 300) freeAt = now; frameAt = now;   // the end of the last load: the game stands still while it loads
-    static const auto console = reinterpret_cast<void (*)(const char*)>(Exe() + 0x125b4a0);
-    if (!mk.border) { mk.border = true; mk.borderWas = HoldSettingOn(Exe() + 0x3795e10, "bBorderRegionsEnabled:General") == 0; console("setini \"bBorderRegionsEnabled:General\" 0"); }   // the map's border sends the player back; in memory only
+    static const auto console = reinterpret_cast<void (*)(const char*)>(Exe() + RVA(0x125b4a0));
+    if (!mk.border) { mk.border = true; mk.borderWas = HoldSettingOn(Exe() + RVA(0x3795e10), "bBorderRegionsEnabled:General") == 0; console("setini \"bBorderRegionsEnabled:General\" 0"); }   // the map's border sends the player back; in memory only
     if (!sent) { char cmd[128]; sprintf_s(cmd, "cow %s %d %d", mk.world, mk.cx, mk.cy); console(cmd); sent = true; sentAt = freeAt = now; mk.since = 0; return; }
     if (p.x != mk.cx || p.y != mk.cy) { if (now - freeAt > 6000) { ++mk.away; Log("grass file: %d,%d was not reached (at %d,%d)", mk.cx, mk.cy, p.x, p.y); goto next; } mk.since = 0; return; }
     if (!mk.since) { mk.since = mk.changed = now; mk.last = ~0u; }
@@ -112,7 +112,7 @@ next:
 // ---- drawing from it ----
 struct Kept { char* shape; UINT group; };
 struct Cell { int x, y; const unsigned char* next = nullptr; UINT types = 0, groups = 0; char* shape = nullptr; std::vector<Kept> kept; bool leaving = false; };
-struct Drawer { int radius = 0; std::atomic<int> file{ 0 }; std::unordered_map<UINT64, const unsigned char*> index; std::vector<std::unique_ptr<Cell>> cells; UINT world = 0; int x = 1 << 20, y = 0; UINT64 added = 0, removed = 0, blades = 0; double ms = 0; float base = 0; UINT64 orphanAt = 0; HANDLE handle = INVALID_HANDLE_VALUE, map = nullptr; const void* view = nullptr; };
+struct Drawer { int radius = 0; std::atomic<int> file{ 0 }; std::unordered_map<UINT64, const unsigned char*> index; std::vector<std::unique_ptr<Cell>> cells; UINT world = 0; int x = 1 << 20, y = 0; UINT64 added = 0, removed = 0, blades = 0; double ms = 0; float gone = 0; UINT64 orphanAt = 0; HANDLE handle = INVALID_HANDLE_VALUE, map = nullptr; const void* view = nullptr; };
 static Drawer dr;
 static UINT64 Key(UINT world, int x, int y) { return (UINT64)world << 32 | (UINT)(unsigned short)x << 16 | (unsigned short)y; }
 static void OpenFile()   // on a thread of its own: the file is mapped and its records listed
@@ -132,25 +132,35 @@ static void CloseFile()   // nothing drawn from it is left and it is not being o
 static char* ShapeFor(const FileType* t, const char* name, int x, int y)
 {
     struct { const char* file; UINT id; float r[4]; float wave; unsigned char vertexLighting, uniform, fit, wind; } gp = { name, t->id, {}, t->wave, t->vertexLighting, t->uniform, t->fit, 1 };
-    __try { UINT64 key = 0; void* held = nullptr; char* s = reinterpret_cast<char* (__fastcall*)(void*, void*, int, int, UINT64*, void**)>(Exe() + 0x192910)(Manager(), &gp, x / 12, y / 12, &key, &held); return s; } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+    __try { UINT64 key = 0; void* held = nullptr; char* s = reinterpret_cast<char* (__fastcall*)(void*, void*, int, int, UINT64*, void**)>(Exe() + RVA(0x192910))(Manager(), &gp, x / 12, y / 12, &key, &held); return s; } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
 static UINT AddGroup(char* shape, const FileGroup* q)
 {
-    __try { FileGroup h = *q; const UINT each = *reinterpret_cast<UINT*>(shape + 0x188); h.triangles = each * h.blades; const UINT n = reinterpret_cast<UINT (__fastcall*)(void*, const void*, const void*)>(Exe() + 0x1cc3670)(shape, &h, q + 1); InterlockedIncrement(reinterpret_cast<long*>(shape + 8)); return n; } __except (EXCEPTION_EXECUTE_HANDLER) { return ~0u; }
+    __try { FileGroup h = *q; const UINT each = *reinterpret_cast<UINT*>(shape + 0x188); h.triangles = each * h.blades; const UINT n = reinterpret_cast<UINT (__fastcall*)(void*, const void*, const void*)>(Exe() + RVA(0x1cc3670))(shape, &h, q + 1); InterlockedIncrement(reinterpret_cast<long*>(shape + 8)); return n; } __except (EXCEPTION_EXECUTE_HANDLER) { return ~0u; }
 }
 static void DropGroup(const Kept& k)
 {
-    __try { reinterpret_cast<void (__fastcall*)(void*, UINT)>(Exe() + 0x1cc4400)(k.shape, k.group); if (!InterlockedDecrement(reinterpret_cast<long*>(k.shape + 8))) (*reinterpret_cast<void (__fastcall***)(void*)>(k.shape))[1](k.shape); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    __try { reinterpret_cast<void (__fastcall*)(void*, UINT)>(Exe() + RVA(0x1cc4400))(k.shape, k.group); if (!InterlockedDecrement(reinterpret_cast<long*>(k.shape + 8))) (*reinterpret_cast<void (__fastcall***)(void*)>(k.shape))[1](k.shape); } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 static bool Orphan(const char* shape) { __try { return !*reinterpret_cast<char* const*>(shape + 0x28); } __except (EXCEPTION_EXECUTE_HANDLER) { return true; } }
-static void Reach()   // how far the shader and the culling let grass be seen: the game's setting, or the edge of ours
+// How far the shader and the culling let grass be seen: the game's setting fGrassStartFadeDistance, or the edge of ours. The setting is the player's and the game writes it into
+// Fallout4Prefs.ini: it has our number only while the game works its distances out (UpdateGrassRadius 0x140191d60), and its own again at once.
+static float* Start() { return reinterpret_cast<float*>(Exe() + RVA(0x36d8b68)); }
+static void Work() { reinterpret_cast<void (__fastcall*)(void*)>(Exe() + RVA(0x191d60))(Manager()); }
+static bool Taken() { __try { return dr.radius > 2 && *reinterpret_cast<float*>(Manager() + 0x58) != dr.gone; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }   // the game has worked them out by itself since (its menu)
+static void Heal()   // builds before 2.0.0 left our number in the setting, where the game saved it
+{
+    static bool done = false; if (done) return; done = true;
+    __try { float* const s = Start(); if (fabsf(*s - 17022.4f) > 1 && fabsf(*s - 12926.4f) > 1) return; Log("grass: fGrassStartFadeDistance was still the number of an earlier build of ours (%.0f): 7000 again, the game's at its highest quality", *s); *s = 7000; if (Manager()) Work(); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+static void Reach()
 {
     __try {
-        char* const m = Manager(); float* const start = reinterpret_cast<float*>(Exe() + 0x36d8b68); if (!dr.base) dr.base = *start; const float ours = (dr.radius + 0.4f) * 4096 - 1000; *start = dr.radius > 2 && ours > dr.base ? ours : dr.base;
-        reinterpret_cast<void (__fastcall*)(void*)>(Exe() + 0x191d60)(m); const float far_ = *reinterpret_cast<float*>(m + 0x58);
+        char* const m = Manager(); float* const start = Start(); const float own = *start, edge = (dr.radius + 0.4f) * 4096 - 1000, used = dr.radius > 2 && edge > own ? edge : own;
+        *start = used; Work(); *start = own; const float far_ = dr.gone = *reinterpret_cast<float*>(m + 0x58);
         struct Entry { UINT64 key; char* const* type; const Entry* next; }; const UINT cap = *reinterpret_cast<const UINT*>(m + 0x14); const Entry* const e = *reinterpret_cast<const Entry* const*>(m + 0x30); int n = 0;
         if (e && cap <= 65536) for (UINT i = 0; i < cap; ++i) if (e[i].next && e[i].type && *e[i].type) { *reinterpret_cast<float*>(*e[i].type + 0x190) = far_; ++n; }
-        Log("grass (F4RHI_GRASS_FAR): %d cells around the player's (0: the game's 2); fades from %.0f units, gone at %.0f; %d shapes", dr.radius, *start, far_, n);
+        Log("grass (F4RHI_GRASS_FAR): %d cells around the player's (0: the game's 2); fades from %.0f units, gone at %.0f; %d shapes", dr.radius, used, far_, n);
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("grass: not this executable"); }
 }
 static void Step(double budget)   // adds and removes patches until the time is up
@@ -196,8 +206,8 @@ static void JobKey(bool back)   // Esc or B; Enter, A or the mouse
 }
 static void JobTick()   // once a frame, on the game's main thread
 {
-    if (job.phase == Job::kNone || job.phase == Job::kDone) return; const double now = NowMs(), t = now - job.at; static const auto console = reinterpret_cast<void (*)(const char*)>(Exe() + 0x125b4a0); char* const active = Exe() + 0x378e610;
-    const bool loading = classic::MenuNamed(0x204b6d0), menu = classic::MenuNamed(0x204b970) && !loading; const auto Leave = [] { __try { if (char* const m = *reinterpret_cast<char**>(Exe() + 0x5aa4278)) m[0x25] = 1; } __except (EXCEPTION_EXECUTE_HANDLER) {} };   // Main's "reset the game": what the pause menu sets for "main menu"
+    if (job.phase == Job::kNone || job.phase == Job::kDone) return; const double now = NowMs(), t = now - job.at; static const auto console = reinterpret_cast<void (*)(const char*)>(Exe() + RVA(0x125b4a0)); char* const active = Exe() + RVA(0x378e610);
+    const bool loading = classic::MenuNamed(RVA(0x204b6d0)), menu = classic::MenuNamed(RVA(0x204b970)) && !loading; const auto Leave = [] { __try { if (char* const m = *reinterpret_cast<char**>(Exe() + RVA(0x5aa4278))) m[0x25] = 1; } __except (EXCEPTION_EXECUTE_HANDLER) {} };   // Main's "reset the game": what the pause menu sets for "main menu"
     switch (job.phase) {
     case Job::kMenu:
         if (!menu) { job.calm = 0; if (!job.gone && !loading) { job.gone = true; Leave(); } if (t > 120000) { Result(false, "The main menu could not be reached."); Drop(); To(Job::kDone); } return; }
@@ -212,7 +222,7 @@ static void JobTick()   // once a frame, on the game's main thread
         if (!mk.blades || mk.away * 4 > job.blocks) { Result(false, "Too much of the map could not be reached."); Drop(); } else { char s[200]; sprintf_s(s, mk.away ? "%.0f MB. %d of %d areas could not be reached; the grass there keeps the game's own distance." : "%.0f MB, the whole Commonwealth.", mk.bytes / 1048576.0, mk.away, job.blocks); Result(true, s); } To(Job::kStop); return;
     case Job::kStop: if (!job.calm) { job.calm = now; console("tcai"); console("tgm"); } if (now - job.calm < 1500 || loading) return; Leave(); To(Job::kBack); return;   // the two switches go back the way they came
     case Job::kBack: if (!menu && t < 120000) { job.calm = 0; return; } if (!job.calm) job.calm = now; if (now - job.calm < 1500) return;
-        if (char* const border = Exe() + 0x3795e10; mk.borderWas && HoldSettingOn(border, "bBorderRegionsEnabled:General") >= 0) mk.borderWas = false; if (job.active) { __try { active[8] = 0; } __except (EXCEPTION_EXECUTE_HANDLER) {} job.active = false; }
+        if (char* const border = Exe() + RVA(0x3795e10); mk.borderWas && HoldSettingOn(border, "bBorderRegionsEnabled:General") >= 0) mk.borderWas = false; if (job.active) { __try { active[8] = 0; } __except (EXCEPTION_EXECUTE_HANDLER) {} job.active = false; }
         if (job.good) { CloseFile(); WIN32_FILE_ATTRIBUTE_DATA d = {}; GetFileAttributesExW(NewPath(), GetFileExInfoStandard, &d); const bool whole = ((UINT64)d.nFileSizeHigh << 32 | d.nFileSizeLow) == mk.bytes; if (!whole) { Result(false, "The file could not be written completely. Is the disk full?"); DeleteFileW(NewPath()); } else if (!MoveFileExW(NewPath(), FilePath(), MOVEFILE_REPLACE_EXISTING)) { Result(false, "The new file could not take the place of the old one."); DeleteFileW(NewPath()); } else GrassFileReady(); } To(Job::kDone); return;
     default: return; }
 }
@@ -225,11 +235,11 @@ static double JobWords(bool pad, char (&title)[64], char (&line)[128], char (&te
 }
 static void Tick()   // once a frame, on the game's main thread
 {
-    if (g.mode != 3 || !OnMainThread()) return; JobTick(); MakeTick(); if (mk.on || (job.phase > Job::kMenu && job.phase < Job::kDone)) return;
+    if (g.mode != 3 || !OnMainThread()) return; Heal(); JobTick(); MakeTick(); if (mk.on || (job.phase > Job::kMenu && job.phase < Job::kDone)) return;
     static UINT64 at = 0; static int asked = 0; if (!at || g_presentIndex - at >= 30) { at = g_presentIndex; char e[16]; asked = f4opt::Env("F4RHI_GRASS_FAR", e, sizeof e) ? atoi(e) : 0; if (asked < 3 || job.phase == Job::kMenu) asked = 0; if (asked > 4) asked = 4; }
     if (!asked && !dr.radius && dr.cells.empty()) return; if (asked && !dr.file) OpenFile(); if (dr.file < 2) return; if (dr.file == 3) return;
     Place p; const bool out = Here(&p); const double t0 = NowMs(); static double loadHold = 0;
-    if (asked != dr.radius && out) { dr.radius = asked; dr.x = 1 << 20; Reach(); }
+    if (out && (asked != dr.radius || Taken())) { dr.radius = asked; dr.x = 1 << 20; Reach(); }
     if (!out || p.worldId != dr.world) { for (auto& c : dr.cells) c->leaving = true; dr.world = out ? p.worldId : 0; dr.x = 1 << 20; }
     if (out && !dr.cells.empty() && g_presentIndex - dr.orphanAt > 240) {   // the game emptied its grass (a load, a journey): ours went with it
         bool lost = false; for (auto& c : dr.cells) if (!c->leaving && !c->kept.empty()) { lost = Orphan(c->kept[0].shape); break; } dr.orphanAt = g_presentIndex; static int twice = 0; twice = lost ? twice + 1 : 0; if (twice > 1) { twice = 0; for (auto& c : dr.cells) c->leaving = true; dr.x = 1 << 20; Log("grass: the game's grass was emptied; ours is set out again"); } }

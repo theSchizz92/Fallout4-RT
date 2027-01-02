@@ -23,7 +23,7 @@ static void Update(char* node, const void* context, float dt)
 static void Tick()   // every frame, on the game's main thread; the animations run on others
 {
     static UINT n = 0; static bool asked = false; if (n++ % 30 || !OnMainThread()) return; const bool want = EnvIs("F4RHI_WALKFIX", "1");
-    if (want && !asked) { asked = true; char* const e = reinterpret_cast<char*>(GetModuleHandleA(nullptr)); __try { void** const s = reinterpret_cast<void**>(e + 0x2ea4378); DWORD old; if (*s == e + 0x1f63e60 && VirtualProtect(s, 8, PAGE_READWRITE, &old)) { was = reinterpret_cast<Fn>(*s); MemoryBarrier(); *s = (void*)Update; VirtualProtect(s, 8, old, &old); } } __except (EXCEPTION_EXECUTE_HANDLER) {} Log("walk direction: %s", was ? "a direction that stays held is let go (F4RHI_WALKFIX=1)" : "the game's table is not as expected; left alone"); }
+    if (want && !asked) { asked = true; char* const e = reinterpret_cast<char*>(GetModuleHandleA(nullptr)); __try { void** const s = reinterpret_cast<void**>(e + RVA(0x2ea4378)); DWORD old; if (*s == e + RVA(0x1f63e60) && VirtualProtect(s, 8, PAGE_READWRITE, &old)) { was = reinterpret_cast<Fn>(*s); MemoryBarrier(); *s = (void*)Update; VirtualProtect(s, 8, old, &old); } } __except (EXCEPTION_EXECUTE_HANDLER) {} Log("walk direction: %s", was ? "a direction that stays held is let go (F4RHI_WALKFIX=1)" : "the game's table is not as expected; left alone"); }
     on = want && was; static unsigned said = 0; const unsigned now = freed.load(); if (now != said && said < 20) { Log("walk direction: let go %u times so far", now); said = now; }
 }
 }

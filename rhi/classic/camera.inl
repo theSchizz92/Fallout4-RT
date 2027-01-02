@@ -13,7 +13,8 @@ namespace classic {
 static char* Exe() { static char* const e = reinterpret_cast<char*>(GetModuleHandleA(nullptr)); return e; }
 template <class T> static T& At(void* p, size_t o) { return *reinterpret_cast<T*>(static_cast<char*>(p) + o); }
 static void* Global(size_t rva) { return *reinterpret_cast<void**>(Exe() + rva); }
-enum : size_t { kPlayer = 0x5aa4388, kCamera = 0x58ceb28, kUi = 0x58d0898, kMenuCursor = 0x5a67210, kDialogueCamera = 0x3796150, kRealDelta = 0x5b5b6d4 };
+// This view is for 1.10.163 only (F4RHI_Frame does not call it in 1.11.240); what others use of it is here for both.
+static const size_t kPlayer = RVA(0x5aa4388), kCamera = RVA(0x58ceb28), kUi = RVA(0x58d0898), kMenuCursor = RVA(0x5a67210), kDialogueCamera = RVA(0x3796150), kRealDelta = RVA(0x5b5b6d4);
 using view::operator+; using view::operator-; using view::operator*;
 // Asked for (menu, keys, tests), read by the update thread.
 static std::atomic<bool> on{ false }; static std::atomic<float> wantHeading{ 30 }, wantDown{ 25.66f }, wantWidth{ 1870 }, wantFov{ 20 };
@@ -87,7 +88,7 @@ static void __fastcall HookEarTurn(void* l, const float* f, const float* t) { fl
 static std::atomic<bool> middle{ false };
 static bool MenuOpen() { char* ui = static_cast<char*>(Global(kUi)); return ui && At<unsigned>(ui, 0x1e0) > 0; }
 // A terminal, a lock being picked, a workbench: the keys and the arrow are theirs, and the game's own camera shows them. (Those that hold the game are known by MenuOpen.) Main thread.
-static bool MenuNamed(size_t name) { __try { void* const ui = Global(kUi); return ui && reinterpret_cast<bool (*)(void*, const void*)>(Exe() + 0x2042160)(ui, reinterpret_cast<const void* (*)()>(Exe() + name)()); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+static bool MenuNamed(size_t name) { __try { void* const ui = Global(kUi); return ui && reinterpret_cast<bool (*)(void*, const void*)>(Exe() + RVA(0x2042160))(ui, reinterpret_cast<const void* (*)()>(Exe() + name)()); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 static bool OwnScreen() { static double at = 0; static bool is = false; const double t = NowMs(); if (t - at > 15) { at = t; is = false; for (const size_t name : { 0x204c570, 0x204b7f0, 0x204b130, 0x204abf0, 0x204beb0 }) is = is || MenuNamed(name); } return is; }
 static unsigned Sits() { __try { char* const p = static_cast<char*>(Global(kPlayer)); return p ? At<unsigned>(p, 0x134) >> 18 & 3 : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; } }   // getting into a piece of furniture, in it (a terminal is used so), getting out; 0: none of it
 static bool Led() { __try { char* const p = static_cast<char*>(Global(kPlayer)); return Sits() || (p && At<unsigned>(p, 0xdfc) & 0x18000); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }   // ... or led to it by the game

@@ -52,9 +52,14 @@ cbuffer Tuning : register(b11) { float4 tuning; }
 
 #include "ggx_brdf.hlsl"
 
+// DF_AE: the constants as 1.11.240 lays them out (found by Afterglow, https://github.com/local-ai-demon/afterglow; MIT, LICENSE-f4rhi.md)
 #if defined(DF_SUN)
+#if defined(DF_AE)
+#define DF_CB2_ROWS 25
+#else
 #define DF_CB2_ROWS 28
 #define DF_RATIO_ROW 27
+#endif
 #define DF_CB12_ROWS 31
 #else
 #define DF_CB2_ROWS 23
@@ -108,16 +113,29 @@ float3 AmbientCube(float3 n)
 #endif
 }
 
+#if defined(DF_AE)
+PsOut main(float4 svPosition : SV_Position, float4 unusedPosition : POSITION14)
+#else
 PsOut main(float4 svPosition : SV_Position)
+#endif
 {
     PsOut o;
+#if defined(DF_AE)
+    float2 uv = svPosition.xy * c2[0].xy;   // the ratio is multiplied in, the plain scale follows in zw
+#else
     float2 uv = svPosition.xy * c2[DF_RATIO_ROW].xy * c2[0].xy;
+#endif
 
     // view-space position from the split depth range (first person 0..0.01, world 0.01..1)
     float depth = tDepth.SampleLevel(s3, uv, 0).x;
     float4 ndc;
+#if defined(DF_AE)
+    ndc.x = svPosition.x * c2[0].z * 2.0 - 1.0;
+    ndc.y = (1.0 - svPosition.y * c2[0].w) * 2.0 - 1.0;
+#else
     ndc.x = svPosition.x * c2[0].x * 2.0 - 1.0;
     ndc.y = (1.0 - svPosition.y * c2[0].y) * 2.0 - 1.0;
+#endif
     ndc.w = 1.0;
     float4 m0, m1, m2, m3;
     if (depth <= 0.01) { ndc.z = depth * 100.0; m0 = c12[24]; m1 = c12[25]; m2 = c12[26]; m3 = c12[27]; }

@@ -9,7 +9,7 @@
 // keeps the number of frames it began with. In memory only; where the number is changed by something else, it is left alone from then on.
 namespace stuck {
 static constexpr float kSeconds = 2, kPerSecond = 30, kThreshold = 1, kMostFrames = 1000;   // the game's: 30 frames for each second of padding + threshold
-static float* Padding() { return reinterpret_cast<float*>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + 0x38a6ed8); }
+static float* Padding() { return reinterpret_cast<float*>(reinterpret_cast<char*>(GetModuleHandleA(nullptr)) + RVA(0x38a6ed8)); }
 static bool Read(float* v) { __try { *v = *Padding(); return *v >= 0 && *v < 1000; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }   // (not in the game: a test)
 static float For(float fps, float own) { return std::max(own, std::min(kSeconds * fps, kMostFrames) / kPerSecond - kThreshold); }   // own: the game's 0.5, or the player's ini
 static void Tick()   // every frame, on the game's main thread

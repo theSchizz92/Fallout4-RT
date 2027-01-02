@@ -10,7 +10,7 @@ namespace twice {
 struct Item { char* object; char* instance; void* slot; uint64_t index; void* data; };   // EquippedItem, 0x28 bytes
 static char* Exe() { return reinterpret_cast<char*>(GetModuleHandleA(nullptr)); }
 static constexpr unsigned kGrenadeSlot = 0x46aac; static constexpr unsigned char kWeapon = 0x2b;
-static char* Player() { char* const p = *reinterpret_cast<char**>(Exe() + 0x5aa4388); return p && *reinterpret_cast<char**>(p + 0x300) && *reinterpret_cast<char**>(*reinterpret_cast<char**>(p + 0x300) + 8) ? p : nullptr; }
+static char* Player() { char* const p = *reinterpret_cast<char**>(Exe() + RVA(0x5aa4388)); return p && *reinterpret_cast<char**>(p + 0x300) && *reinterpret_cast<char**>(*reinterpret_cast<char**>(p + 0x300) + 8) ? p : nullptr; }
 // The grenades in the player's list: how many, and the first, which is the one the game uses. Only this thread changes the list of the player.
 static int Grenades(Item* first)
 {
@@ -26,10 +26,10 @@ static bool Again(const Item& keep)
 {
     using OffFn = bool (*)(void* manager, void* actor, const void* slot, bool queue, bool force); using OnFn = bool (*)(void* manager, void* actor, const void* item, unsigned stack, unsigned number, const void* slot, bool queue, bool force, bool sounds, bool now, bool locked);
     __try {
-        void* const manager = *reinterpret_cast<void**>(Exe() + 0x59d75c8); char* const p = Player(); if (!manager || !p) return false;
+        void* const manager = *reinterpret_cast<void**>(Exe() + RVA(0x59d75c8)); char* const p = Player(); if (!manager || !p) return false;
         struct { char* object; char* instance; } item = { keep.object, nullptr };   // (a grenade has no instance of its own; the game looks it up)
-        if (!reinterpret_cast<OffFn>(Exe() + 0xe1c390)(manager, p, keep.slot, false, true)) return false;
-        reinterpret_cast<OnFn>(Exe() + 0xe1bcd0)(manager, p, &item, 0, 1, keep.slot, false, false, false, true, false); return true;
+        if (!reinterpret_cast<OffFn>(Exe() + RVA(0xe1c390))(manager, p, keep.slot, false, true)) return false;
+        reinterpret_cast<OnFn>(Exe() + RVA(0xe1bcd0))(manager, p, &item, 0, 1, keep.slot, false, false, false, true, false); return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 static void Tick()   // every frame, on the game's main thread

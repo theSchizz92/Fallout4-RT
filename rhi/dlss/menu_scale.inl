@@ -64,11 +64,11 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_PipboyScale(int stage, void* 
 {
     MenuScale& s = g_menuScale;
     if (!renderTargetManager) return 0;
-    char* mgr = static_cast<char*>(renderTargetManager); float* f = reinterpret_cast<float*>(mgr + 0xf88);   // current x, y, wanted x, y; +0xfa5 held, +0xfa7 use the dynamic viewport, +0xfb4 the Pip-Boy's count
-    const int count = *reinterpret_cast<const int*>(mgr + 0xfb4);
+    char* mgr = static_cast<char*>(renderTargetManager); float* f = reinterpret_cast<float*>(mgr + VER(0xf88, 0xfb8));   // current x, y, wanted x, y; +0xfa5 held, +0xfa7 use the dynamic viewport, +0xfb4 the Pip-Boy's count
+    const int count = *reinterpret_cast<const int*>(mgr + VER(0xfb4, 0xfe8));
     if (stage == 0) {
         if (!PipboyScaleAsked()) return 0;
-        const bool held = mgr[0xfa5] && f[2] > 0.3f && f[2] < 1 && f[3] > 0.3f && f[3] < 1;   // F4RHI_Frame holds a ratio below 1 (wanted ratios, "use the lowest")
+        const bool held = mgr[VER(0xfa5, 0xfe1)] && f[2] > 0.3f && f[2] < 1 && f[3] > 0.3f && f[3] < 1;   // F4RHI_Frame holds a ratio below 1 (wanted ratios, "use the lowest")
         if (!held) return 0;   // no render scale in use: the game's own rule stands
         if (!s.pipKeptAny || g_presentIndex > s.pipKeptAt + 2) {   // the first world frame of this opening
             s.pipKeptAny = true; ++s.pipOpens;
@@ -83,8 +83,8 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_PipboyScale(int stage, void* 
         if (!count && asked != 2) return 0;   // not the Pip-Boy: as the game draws it today
         const bool scaled = f[0] > 0.3f && f[0] < 1 && f[1] > 0.3f && f[1] < 1;
         if (!scaled) return 0;
-        memcpy(s.pipRatio, f, sizeof s.pipRatio); s.pipFlag = mgr[0xfa7]; s.pipSaved = true;
-        f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[0xfa7] = 0;
+        memcpy(s.pipRatio, f, sizeof s.pipRatio); s.pipFlag = mgr[VER(0xfa7, 0xfe4)]; s.pipSaved = true;
+        f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[VER(0xfa7, 0xfe4)] = 0;
         if (!s.pipScreenAny || g_presentIndex > s.pipScreenAt + 2) { s.pipScreenAny = true;
             Log("pipboy scale: the Pip-Boy's own screen (targets 60 / 61) is drawn at ratio 1 inside the frame (render scale %.3f x %.3f and viewport flag %d kept aside, put back after it; count %d)", s.pipRatio[0], s.pipRatio[1], (int)s.pipFlag, count); }
         s.pipScreenAt = g_presentIndex; ++s.pipScreenFrames;
@@ -92,7 +92,7 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_PipboyScale(int stage, void* 
     }
     if (stage == 2) {
         if (!s.pipSaved) return 0;
-        memcpy(f, s.pipRatio, sizeof s.pipRatio); mgr[0xfa7] = s.pipFlag; s.pipSaved = false;
+        memcpy(f, s.pipRatio, sizeof s.pipRatio); mgr[VER(0xfa7, 0xfe4)] = s.pipFlag; s.pipSaved = false;
         return 1;
     }
     return 0;
@@ -115,7 +115,7 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_FlareScale(void* renderTarget
 {
     int asked = g_flareAsked; if (asked < 0) g_flareAsked = asked = EnvIs("F4RHI_FLARESCALE", "1") ? 1 : 0;
     if (!asked || !renderTargetManager || !ratios) return 0;
-    const float* f = reinterpret_cast<const float*>(static_cast<const char*>(renderTargetManager) + 0xf88);
+    const float* f = reinterpret_cast<const float*>(static_cast<const char*>(renderTargetManager) + VER(0xf88, 0xfb8));
     if (!(f[0] > 0.3f && f[0] < 1 && f[1] > 0.3f && f[1] < 1)) return 0;   // no render scale at this moment (also inside one of the ratio 1 brackets): the positions are right as they are
     ratios[0] = f[0]; ratios[1] = f[1];
     static long calls = 0; if (calls++ % 3600 == 0) Log("flare scale: the lens flare visibility test reads depth at its screen positions x %.3f, %.3f (the render scale); %ld passes so far (F4RHI_FLARESCALE)", f[0], f[1], calls - 1);
@@ -126,8 +126,8 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_FlareScale(void* renderTarget
 static int PostScaleLastEffect()
 {
     const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const IMAGE_NT_HEADERS* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(exe + reinterpret_cast<const IMAGE_DOS_HEADER*>(exe)->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage < 0x38c5208u) return -1;
-    return *reinterpret_cast<const int*>(exe + 0x38c5204);
+    if (!GameKnown()) return -1;
+    return *reinterpret_cast<const int*>(exe + RVA(0x38c5204));
 }
 
 // In F4RHI_DlssGame, after an evaluate that wrote target `destId` from a render rectangle rw x rh (0: no render scale).
@@ -137,14 +137,14 @@ static void PostScaleAfter(const game::RendererData* rd, void* renderTargetManag
     if (!PostScaleAsked() || destId == 0 || !rw || !rh || s.postSaved || s.pipSaved || g_hdr.saved) return;
     const int last = PostScaleLastEffect();
     if (last <= 18) return;   // temporal anti-aliasing is the last active effect: nothing draws after DLSS inside the range
-    char* mgr = static_cast<char*>(renderTargetManager); float* f = reinterpret_cast<float*>(mgr + 0xf88);
+    char* mgr = static_cast<char*>(renderTargetManager); float* f = reinterpret_cast<float*>(mgr + VER(0xf88, 0xfb8));
     if (!(f[0] > 0.3f && f[0] < 1 && f[1] > 0.3f && f[1] < 1)) return;
     if (s.postDepth < 0) s.postDepth = EnvIs("F4RHI_POSTSCALE_DEPTH", "0") ? 0 : 1;
     bool stretched = false;
     if (s.postDepth && ds < 13 && g.device11 && g.context11 && DlssHdrReady(g.device11.Get())) { ContextState11 saved(g.context11.Get());
         stretched = DlssHdrStretchDepth(g.device11.Get(), g.context11.Get(), rd->depthStencilTargets[ds], rw, rh); }
-    memcpy(s.postRatio, f, sizeof s.postRatio); s.postFlag = mgr[0xfa7]; s.postSaved = true;
-    f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[0xfa7] = 0;
+    memcpy(s.postRatio, f, sizeof s.postRatio); s.postFlag = mgr[VER(0xfa7, 0xfe4)]; s.postSaved = true;
+    f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[VER(0xfa7, 0xfe4)] = 0;
     if (!s.postAny || g_presentIndex > s.postAt + 2) { s.postAny = true; ++s.postRuns;
         if (s.postRuns <= 20 || s.postRuns % 50 == 0) Log("post scale: run %ld: an image-space effect follows DLSS (last active effect %d, DLSS wrote target %u): it is drawn at ratio 1 over the whole viewport (render scale %.3f x %.3f and viewport flag %d kept aside until the end of the range); depth %ux%u %s; %ld such frames so far (F4RHI_POSTSCALE)",
             s.postRuns, last, destId, s.postRatio[0], s.postRatio[1], (int)s.postFlag, rw, rh, stretched ? "stretched over its whole target" : "not stretched", s.postFrames); }
@@ -176,10 +176,10 @@ static bool MenuScaleAsked() { if (g_menuScale.pauseAsked < 0) g_menuScale.pause
 static int MenuScalePausePass()
 {
     const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const IMAGE_NT_HEADERS* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(exe + reinterpret_cast<const IMAGE_DOS_HEADER*>(exe)->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage < 0x5aa4680u) return 0;
-    if (!exe[0x5aa467d] || exe[0x38c5200]) return 0;   // Main's "drawing the pause" byte; the image-space effects of a world frame
-    const char* ui = *reinterpret_cast<const char* const*>(exe + 0x58d0898);
-    return ui && !ui[0x24a] ? 1 : 2;
+    if (!GameKnown()) return 0;
+    if (!exe[RVA(0x5aa467d)] || exe[RVA(0x38c5200)]) return 0;   // Main's "drawing the pause" byte; the image-space effects of a world frame
+    const char* ui = *reinterpret_cast<const char* const*>(exe + RVA(0x58d0898));
+    return ui && !ui[VER(0x24a, 0x25a)] ? 1 : 2;
 }
 
 // F4RHI_DlssHdr stage 1 when its own switch does not take the frame: 1 when the ratios were changed.
@@ -207,11 +207,11 @@ static void MenuScaleOutput(void* rendererData, char* mgr)
     if (!s.outRange) return;
     s.outRange = false;
     if (s.outDlssAt == g_presentIndex || !rendererData || !g.device11 || !g.context11) return;   // DLSS / Ray Reconstruction wrote this frame's picture
-    const float* f = reinterpret_cast<const float*>(mgr + 0xf88);
+    const float* f = reinterpret_cast<const float*>(mgr + VER(0xf88, 0xfb8));
     if (!(f[0] > 0.3f && f[0] < 1 && f[1] > 0.3f && f[1] < 1)) return;
     const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const IMAGE_NT_HEADERS* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(exe + reinterpret_cast<const IMAGE_DOS_HEADER*>(exe)->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage < 0x6723270u) return;
-    const int dest = *reinterpret_cast<const int*>(exe + 0x6723268);   // DrawWorld's destination target (RenderEffectRange(15, 21, 1, dest))
+    if (!GameKnown()) return;
+    const int dest = *reinterpret_cast<const int*>(exe + RVA(0x6723268));   // DrawWorld's destination target (RenderEffectRange(15, 21, 1, dest))
     const game::RendererData* rd = static_cast<const game::RendererData*>(rendererData);
     ID3D11RenderTargetView* rtv = nullptr;
     if (dest == 0) rtv = rd->renderWindow[0].swapChainRenderTarget.rtView;
@@ -219,7 +219,7 @@ static void MenuScaleOutput(void* rendererData, char* mgr)
     if (!rtv || !DlssHdrReady(g.device11.Get())) return;
     ComPtr<ID3D11Resource> res; rtv->GetResource(&res); ComPtr<ID3D11Texture2D> tex; if (!res || FAILED(res.As(&tex))) return;
     D3D11_TEXTURE2D_DESC want; tex->GetDesc(&want); if (want.SampleDesc.Count != 1) return;
-    const UINT rw = (UINT)floorf(want.Width * f[0]), rh = (UINT)floorf(want.Height * f[1]); if (!rw || !rh) return;
+    const UINT rw = Drawn(want.Width, f[0]), rh = Drawn(want.Height, f[1]); if (!rw || !rh) return;
     D3D11_TEXTURE2D_DESC have = {}; if (s.outScratch) s.outScratch->GetDesc(&have);
     if (!s.outScratch || have.Width != want.Width || have.Height != want.Height || have.Format != want.Format) {
         D3D11_TEXTURE2D_DESC m = want; m.MipLevels = 1; m.ArraySize = 1; m.Usage = D3D11_USAGE_DEFAULT; m.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; m.CPUAccessFlags = 0; m.MiscFlags = 0;
@@ -230,7 +230,7 @@ static void MenuScaleOutput(void* rendererData, char* mgr)
       DlssHdrPass(g.context11.Get(), g_hdr.stretchPs.Get(), srv.Get(), rtv, nullptr, want.Width, want.Height, (float)rw / want.Width, (float)rh / want.Height, want.Width, want.Height, rw, rh); }
     if (!s.outAny || g_presentIndex > s.outAt + 2) { s.outAny = true; ++s.outEpisodes;
         if (s.outEpisodes <= 30 || s.outEpisodes % 50 == 0) Log("menu scale: held frame, run %ld: no upscaler wrote this frame (the game holds the picture for a menu: anti-aliasing state %d, freeze byte %d): the destination's (target %d, format %d) top-left %ux%u is stretched over %ux%u after effects 15 to 21; render scale %.3f x %.3f untouched; %ld such frames so far (F4RHI_MENUSCALE)",
-            s.outEpisodes, nt->OptionalHeader.SizeOfImage > 0x6541f9cu ? *reinterpret_cast<const int*>(exe + 0x6541f98) : -1, (int)exe[0x5aa4267], dest, (int)want.Format, rw, rh, want.Width, want.Height, f[0], f[1], s.outFrames); }
+            s.outEpisodes, GameKnown() ? *reinterpret_cast<const int*>(exe + RVA(0x6541f98)) : -1, (int)exe[RVA(0x5aa4267)], dest, (int)want.Format, rw, rh, want.Width, want.Height, f[0], f[1], s.outFrames); }
     s.outAt = g_presentIndex; ++s.outFrames;
 }
 
@@ -238,16 +238,16 @@ static int MenuScaleBegin(void* rendererData, char* mgr)
 {
     MenuScale& s = g_menuScale;
     { const char* exe0 = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const IMAGE_NT_HEADERS* nt0 = reinterpret_cast<const IMAGE_NT_HEADERS*>(exe0 + reinterpret_cast<const IMAGE_DOS_HEADER*>(exe0)->e_lfanew);
-      s.outRange = MenuScaleAsked() && nt0->OptionalHeader.SizeOfImage > 0x38c5204u && exe0[0x38c5200] != 0; }   // part D2: a world-branch Imagespace begins
+      s.outRange = MenuScaleAsked() && GameKnown() && exe0[RVA(0x38c5200)] != 0; }   // part D2: a world-branch Imagespace begins
     {   // F4RHI_MENUSCALE_LOG=1 (diagnostic): why a stage 1 call was or was not taken; the first 6 calls, then every call of a frame the game calls a pause or that has a menu up, 40 lines at most
         static const bool say = EnvIs("F4RHI_MENUSCALE_LOG", "1"); static int calls = 0, lines = 0;
         if (say && lines < 40) {
-            const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const char* ui = *reinterpret_cast<const char* const*>(exe + 0x58d0898);
+            const char* exe = reinterpret_cast<const char*>(GetModuleHandleA(nullptr)); const char* ui = *reinterpret_cast<const char* const*>(exe + RVA(0x58d0898));
             const int menus = ui ? *reinterpret_cast<const int*>(ui + 0x1a0) : -1;   // only printed: whatever lies there
-            if (++calls <= 6 || exe[0x5aa467d] || mgr[0xfa7] != s.logFlagWas) { ++lines; s.logFlagWas = mgr[0xfa7];
-                const float* f = reinterpret_cast<const float*>(mgr + 0xf88);
+            if (++calls <= 6 || exe[RVA(0x5aa467d)] || mgr[VER(0xfa7, 0xfe4)] != s.logFlagWas) { ++lines; s.logFlagWas = mgr[VER(0xfa7, 0xfe4)];
+                const float* f = reinterpret_cast<const float*>(mgr + VER(0xf88, 0xfb8));
                 Log("menu scale: stage 1 call %d at present %llu: asked %d, renderer data %d, saved pause %d post %d pip %d hdr %d; pause byte (exe+0x5aa467d) %d, world effects byte (exe+0x38c5200) %d, UI %d with +0x24a %d (+0x1a0 %d); ratios %.3f %.3f %.3f %.3f, viewport flag %d; device %d context %d",
-                    calls, (unsigned long long)g_presentIndex, (int)MenuScaleAsked(), rendererData ? 1 : 0, (int)s.pauseSaved, (int)s.postSaved, (int)s.pipSaved, (int)g_hdr.saved, (int)exe[0x5aa467d], (int)exe[0x38c5200], ui ? 1 : 0, ui ? (int)ui[0x24a] : -1, menus, f[0], f[1], f[2], f[3], (int)mgr[0xfa7], g.device11 ? 1 : 0, g.context11 ? 1 : 0); }
+                    calls, (unsigned long long)g_presentIndex, (int)MenuScaleAsked(), rendererData ? 1 : 0, (int)s.pauseSaved, (int)s.postSaved, (int)s.pipSaved, (int)g_hdr.saved, (int)exe[RVA(0x5aa467d)], (int)exe[RVA(0x38c5200)], ui ? 1 : 0, ui ? (int)ui[VER(0x24a, 0x25a)] : -1, menus, f[0], f[1], f[2], f[3], (int)mgr[VER(0xfa7, 0xfe4)], g.device11 ? 1 : 0, g.context11 ? 1 : 0); }
         }
     }
     if (!MenuScaleAsked() || !rendererData || s.pauseSaved || s.postSaved || s.pipSaved || g_hdr.saved) return 0;
@@ -255,18 +255,18 @@ static int MenuScaleBegin(void* rendererData, char* mgr)
     if (!pass) { s.pauseFirstSeen = false; return 0; }
     if (pass == 1) { if (s.pauseFirstSeen) return 0; s.pauseFirstSeen = true; }   // the first pass asks twice: Imagespace, then the blur (left as it is)
     else s.pauseFirstSeen = false;
-    float* f = reinterpret_cast<float*>(mgr + 0xf88);
+    float* f = reinterpret_cast<float*>(mgr + VER(0xf88, 0xfb8));
     if (!(f[0] > 0.3f && f[0] < 1 && f[1] > 0.3f && f[1] < 1)) { if (EnvIs("F4RHI_MENUSCALE_LOG", "1") && s.logLate++ < 10) Log("menu scale: pause pass %d not taken: ratios %.3f %.3f", pass, f[0], f[1]); return 0; }
     const game::RendererData* rd = static_cast<const game::RendererData*>(rendererData);
     const UINT id = reinterpret_cast<const UINT*>(mgr + game::kRenderTargetIds)[game::RT_MAIN];
     if (id >= 101 || !rd->renderTargets[id].texture || !g.device11 || !g.context11 || !DlssHdrReady(g.device11.Get())) { if (EnvIs("F4RHI_MENUSCALE_LOG", "1") && s.logLate++ < 10) Log("menu scale: pause pass %d not taken: target id %u, texture %d, device %d, context %d, stretch pass ready %d", pass, id, id < 101 && rd->renderTargets[id].texture ? 1 : 0, g.device11 ? 1 : 0, g.context11 ? 1 : 0, g.device11 ? (int)DlssHdrReady(g.device11.Get()) : -1); return 0; }
     D3D11_TEXTURE2D_DESC d; rd->renderTargets[id].texture->GetDesc(&d);
-    const UINT rw = (UINT)floorf(d.Width * f[0]), rh = (UINT)floorf(d.Height * f[1]);
+    const UINT rw = Drawn(d.Width, f[0]), rh = Drawn(d.Height, f[1]);
     { ContextState11 saved(g.context11.Get());
       s.pauseCopied = DlssHdrStretchColour(g.device11.Get(), g.context11.Get(), rd->renderTargets[id], s.pauseScratch, rw, rh); }
     if (!s.pauseCopied) { if (EnvIs("F4RHI_MENUSCALE_LOG", "1") && s.logLate++ < 10) Log("menu scale: pause pass %d not taken: the stretch of %ux%u failed", pass, rw, rh); return 0; }   // nothing was changed
-    memcpy(s.pauseRatio, f, sizeof s.pauseRatio); s.pauseFlag = mgr[0xfa7]; s.pauseSaved = true; s.pauseKeepFlag = pass == 1; s.pauseTarget = id; s.pauseW = rw; s.pauseH = rh;
-    f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[0xfa7] = 0;
+    memcpy(s.pauseRatio, f, sizeof s.pauseRatio); s.pauseFlag = mgr[VER(0xfa7, 0xfe4)]; s.pauseSaved = true; s.pauseKeepFlag = pass == 1; s.pauseTarget = id; s.pauseW = rw; s.pauseH = rh;
+    f[0] = f[1] = f[2] = f[3] = 1.0f; mgr[VER(0xfa7, 0xfe4)] = 0;
     if (!s.pauseAny || g_presentIndex > s.pauseAt + 2) { s.pauseAny = true; ++s.pauseOpens;
         if (s.pauseOpens <= 20 || s.pauseOpens % 50 == 0) Log("menu scale: pause menu opening %ld: target 1 (id %u) %ux%u of %ux%u stretched over the whole target for the 3D interface and Gamma (effect 14) at ratio 1; render scale %.3f x %.3f and viewport flag %d kept aside, ratios put back after them, the flag left 0 so the menu is drawn over the whole output; %ld such passes so far (F4RHI_MENUSCALE)",
             s.pauseOpens, id, rw, rh, d.Width, d.Height, s.pauseRatio[0], s.pauseRatio[1], (int)s.pauseFlag, s.pauseStages); }
@@ -282,7 +282,7 @@ static int MenuScaleEnd(void* rendererData, char* mgr)
     const game::RendererData* rd = static_cast<const game::RendererData*>(rendererData);
     if (rd && s.pauseScratch && s.pauseTarget < 101 && rd->renderTargets[s.pauseTarget].texture && g.context11) {   // the rectangle as it was
         D3D11_BOX box = { 0, 0, 0, s.pauseW, s.pauseH, 1 }; g.context11->CopySubresourceRegion(rd->renderTargets[s.pauseTarget].texture, 0, 0, 0, 0, s.pauseScratch.Get(), 0, &box); }
-    memcpy(mgr + 0xf88, s.pauseRatio, sizeof s.pauseRatio); mgr[0xfa7] = s.pauseKeepFlag ? s.pauseFlag : 0; s.pauseSaved = false;
+    memcpy(mgr + VER(0xf88, 0xfb8), s.pauseRatio, sizeof s.pauseRatio); mgr[VER(0xfa7, 0xfe4)] = s.pauseKeepFlag ? s.pauseFlag : 0; s.pauseSaved = false;
     return 1;
 }
 
@@ -291,7 +291,7 @@ static int PostScaleRestore(char* mgr)
 {
     MenuScale& s = g_menuScale;
     if (!s.postSaved) return 0;
-    memcpy(mgr + 0xf88, s.postRatio, sizeof s.postRatio); mgr[0xfa7] = s.postFlag; s.postSaved = false;
+    memcpy(mgr + VER(0xf88, 0xfb8), s.postRatio, sizeof s.postRatio); mgr[VER(0xfa7, 0xfe4)] = s.postFlag; s.postSaved = false;
     return 1;
 }
 
@@ -303,3 +303,38 @@ static void PostScalePresent()
     if (s.pauseSaved) { s.pauseSaved = false; Log("menu scale: the end of the pause frame's image-space pass was not signalled; the present's own write puts the render scale back"); }
     if (s.pipSaved) { s.pipSaved = false; Log("pipboy scale: the end of the Pip-Boy's screen pass was not signalled; the present's own write puts the render scale back"); }
 }
+
+// ---- E. F4RHI_MENUAA=1 (play: on) ----------------------------------------------------------------------------------
+// The fault. WorkbenchMenuBase::ProcessMessage 0x140beab10 (weapon, armour, chemistry, power armour and robot benches) adds
+// one to BSGraphics::State's TaaDisableCounter (0x146541f9c) when it opens; 0x140beaa10 takes it off. The pause menu counts
+// too (0x140b7ee10, 0x140b7ec60). While it is not zero,
+// ImageSpaceEffectTemporalAA::IsActive 0x142874910 says no and effect 18 is left out, with it F4RHI_DlssGame and the
+// upscaler. The world is not held there: it is drawn and traced every frame, and under Ray Reconstruction the traced
+// light is handed over raw, for that pass to clean. So behind the menu the world was speckled, at render size. (With
+// F4RHI_DLSS_HDR=1 the upscaler does not wait for effect 18 and the picture was right.)
+// The switch. The effect's own question (its slot in the function table, 0x143098bc8) is answered here: as the game does,
+// but with an upscaler in that slot the counter does not count. State 0 (a held picture, part D2) still says no.
+// The camera's offsets, which the game leaves at zero under the counter, are then F4RHI_Jitter's, in both orders: without
+// them nothing finer than a render pixel is ever seen. rhi\hooks\patches.cpp asks for them; an executable built from the
+// sources does not, there they stay zero.
+namespace menuaa {
+using Fn = bool (*)(const char* effect); static Fn was = nullptr; static bool on = false; static UINT64 saidAt = 0; static long runs = 0;
+static const int* State(size_t at) { return reinterpret_cast<const int*>(reinterpret_cast<const char*>(GetModuleHandleA(nullptr)) + at); }
+static bool Counted() { return *State(RVA(0x6541f98)) == 1 && *State(RVA(0x6541f9c)) > 0; }   // anti-aliasing chosen, and a menu leaves it out
+static bool Keeps() { return on && was && g.mode == 3 && g_dlssOn && g_dlss && Counted(); }
+static bool Active(const char* effect)
+{
+    if (was(effect)) return true;
+    if (!effect[8] || !Keeps() || g_hdr.full || DlssHdrAsked() || LoadScaleInside()) return false;   // (F4RHI_DLSS_HDR: the picture is upscaled already)
+    if (g_presentIndex > saidAt + 2 && runs++ < 20) Log("menu anti-aliasing: a workbench or the pause menu is open (the game leaves its anti-aliasing out, count %d): the upscaler goes on, opening %ld (F4RHI_MENUAA)", *State(RVA(0x6541f9c)), runs);
+    saidAt = g_presentIndex; return true;
+}
+static void Tick()
+{
+    static UINT n = 0; static bool asked = false; if (n++ % 30 || !OnMainThread()) return; on = EnvIs("F4RHI_MENUAA", "1");
+    if (!on || asked) return; asked = true; char* const e = reinterpret_cast<char*>(GetModuleHandleA(nullptr));
+    __try { void** const s = reinterpret_cast<void**>(e + RVA(0x3098bc8)); DWORD old; if (*s == e + RVA(0x2874910) && VirtualProtect(s, 8, PAGE_READWRITE, &old)) { was = reinterpret_cast<Fn>(*s); MemoryBarrier(); *s = (void*)Active; VirtualProtect(s, 8, old, &old); } } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    Log("menu anti-aliasing: %s", was ? "the upscaler goes on behind workbenches and the pause menu (F4RHI_MENUAA=1)" : "not the game's function table; the upscaler stops behind workbenches and the pause menu");
+}
+}
+static bool MenuAaKeeps() { return menuaa::Keeps(); }

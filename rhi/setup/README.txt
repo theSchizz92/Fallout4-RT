@@ -1,4 +1,4 @@
-FALLOUT 4 RT: ray tracing for Fallout 4, version 1.10.163
+FALLOUT 4 RT: ray tracing for Fallout 4, versions 1.10.163 and 1.11.240
 
 INSTALL
   1. Unpack this whole folder. Do not start it from inside the zip file.
@@ -12,12 +12,14 @@ REMOVE
   Double-click Install.cmd again and click "Remove".
 
 GOOD TO KNOW
-  - Your game must be version 1.10.163. The window tells you if it is not.
+  - Your game must be version 1.10.163 or version 1.11.240 from Steam. The window tells you if it is not.
+  - Steam has changed the version of your game? Start Install.cmd again and click "Install".
   - Your Fallout4.exe, your saves and the game's settings are not changed.
   - The shaders are made from your own copy of the game, on your PC. Nothing is downloaded and nothing is sent.
   - A new graphics driver makes the game prepare the shaders once more.
   - You added many mods? Click "Install" again, so that their shaders are prepared too.
-  - The prepared shaders take about 0.8 GB in the game folder. "Remove" deletes them.
+  - The prepared shaders take about 0.8 GB in the game folder. "Remove" deletes them. Your settings (f4rhi.ini) and
+    the grass file, if you built one (f4rhi_grass.bin), stay there.
   - Ray tracing needs a GeForce RTX, a Radeon RX 6000 or newer, or an Intel Arc.
   - Something is wrong? The file f4rhi.log in the game folder says what happened.
 
