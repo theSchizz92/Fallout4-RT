@@ -659,6 +659,26 @@ static void NearestFirst(std::vector<MeshCpu>& v, size_t take)
     for (;;) { while (lo < take && front[lo]) ++lo; if (lo >= take) break; do { --hi; } while (hi > lo && !front[hi]); if (hi <= lo) break; std::swap(v[lo], v[hi]); front[lo] = 1; front[hi] = 0; }
 }
 static bool SafeCopy(void* to, const void* from, size_t bytes) { __try { memcpy(to, from, bytes); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
+struct PrepBatchCtx {
+    std::vector<MeshCpu>* items;
+    bool attrPool;
+    bool cull;
+    bool emissive;
+};
+static void PrepOne(MeshCpu& m, bool attrPool, bool cull, bool emissive)
+{
+    if (!attrPool || !MeshAttributes(m, !m.triUv.empty(), m.attr)) m.attr.clear();
+    m.attrDone = true;
+    if (cull) { MeshBound(m, m.bound); m.boundDone = true; }
+    if (emissive) { MeshGlowShape(m, m.shape); m.shapeDone = true; }
+}
+static void PrepChunk(int c, void* p)
+{
+    PrepBatchCtx& ctx = *static_cast<PrepBatchCtx*>(p);
+    std::vector<MeshCpu>& v = *ctx.items;
+    const size_t from = (size_t)c * 32, to = (std::min)(v.size(), from + 32);
+    for (size_t i = from; i < to; ++i) PrepOne(v[i], ctx.attrPool, ctx.cull, ctx.emissive);
+}
 static void PrepWork(std::vector<MeshCpu>& batch, FlattenJob* fj)
 {
     if (fj) {
@@ -671,7 +691,8 @@ static void PrepWork(std::vector<MeshCpu>& batch, FlattenJob* fj)
         { std::lock_guard<std::mutex> l(g_prep.m); auto it = g_flatWaiting.find(fj->shape); if (it != g_flatWaiting.end()) { g_flatWaiting.erase(it); --g_flatWaitingCount; } if (g_flatWaiting.find(fj->shape) == g_flatWaiting.end()) g_flatGone.erase(fj->shape); /* hitch-s1b */ }
         return;
     }
-    for (MeshCpu& m : batch) { if (!scene.attrPool || !MeshAttributes(m, !m.triUv.empty(), m.attr)) m.attr.clear(); m.attrDone = true; if (CasterCull()) { MeshBound(m, m.bound); m.boundDone = true; } if (EmissiveLightsOn()) { MeshGlowShape(m, m.shape); m.shapeDone = true; } }
+    const bool attrPool = scene.attrPool != nullptr, cull = CasterCull(), emissive = EmissiveLightsOn();
+    for (MeshCpu& m : batch) PrepOne(m, attrPool, cull, emissive);
     g_prep.prepared += (long long)batch.size();
 }
 // A 64 MB chunk of the structure pool made ahead by the worker (a committed resource of that size took the frame thread
@@ -694,7 +715,24 @@ static DWORD WINAPI PrepThread(void*)
         {
             std::unique_lock<std::mutex> l(g_prep.m); if (g_prep.in.empty() && g_prep.flat.empty()) continue;
             if (!g_prep.flat.empty()) { fj = std::move(g_prep.flat.front()); g_prep.flat.pop_front(); haveFlat = true; g_prep.busy += 1; }   // shapes first: nothing of a shape is in the scene until it is flattened
-            else { const size_t take = std::min<size_t>(32, g_prep.in.size()); NearestFirst(g_prep.in, take); batch.assign(std::make_move_iterator(g_prep.in.begin()), std::make_move_iterator(g_prep.in.begin() + take)); g_prep.in.erase(g_prep.in.begin(), g_prep.in.begin() + take); g_prep.busy += take; }
+            else if (g_loadPump || g_prep.in.size() > 512) {
+                const size_t take = (std::min)(static_cast<size_t>(64), g_prep.in.size());
+                const size_t base = g_prep.in.size() - take;
+                batch.assign(std::make_move_iterator(g_prep.in.begin() + base), std::make_move_iterator(g_prep.in.end()));
+                g_prep.in.resize(base);
+                g_prep.busy += take;
+            } else {
+                const size_t take = (std::min)(static_cast<size_t>(32), g_prep.in.size());
+                NearestFirst(g_prep.in, take);
+                batch.assign(std::make_move_iterator(g_prep.in.begin()), std::make_move_iterator(g_prep.in.begin() + take));
+                const size_t n = g_prep.in.size();
+                for (size_t i = 0; i < take; ++i) {
+                    const size_t tail = n - 1 - i;
+                    if (tail >= take) g_prep.in[i] = std::move(g_prep.in[tail]);
+                }
+                g_prep.in.resize(n - take);
+                g_prep.busy += take;
+            }
         }
         const double t0 = NowMs(); PrepWork(batch, haveFlat ? &fj : nullptr); g_prep.microseconds += (long long)((NowMs() - t0) * 1000);
         std::lock_guard<std::mutex> l(g_prep.m); g_prep.busy -= haveFlat ? 1 : batch.size(); for (MeshCpu& m : batch) g_prep.out.push_back(std::move(m));
@@ -721,20 +759,65 @@ static bool FlattenAsync(void* shape, const void* vertices, unsigned vertexSize,
         !SafeCopy(j.ids.data(), shapeIds, j.ids.size() * 2) || !SafeCopy(j.shapeDatas.data(), shapeDatas, j.shapeDatas.size())) return false;
     j.totalIndices = lod0Tris * 3;   // (what was copied)
     j.lifeSeq = LifeSeq();   // hitch-s1b
-    PrepStart(); { std::lock_guard<std::mutex> l(g_prep.m); g_prep.flat.push_back(std::move(j)); g_flatWaiting.insert(shape); ++g_flatWaitingCount; } g_prep.cv.notify_one();
+    PrepStart();
+    bool wakeAll = false;
+    { std::lock_guard<std::mutex> l(g_prep.m); g_prep.flat.push_back(std::move(j)); g_flatWaiting.insert(shape); ++g_flatWaitingCount; wakeAll = (g_prep.flat.size() + (g_prep.in.size() + 31) / 32) > 1; }
+    if (wakeAll) g_prep.cv.notify_all(); else g_prep.cv.notify_one();
     return true;
 }
 // RayViewBuild, after it has taken the meshes registered since the last frame: they go to the worker, and what the worker
 // has finished, with what was left over last frame, is what this frame may build.
+// Behind the loading screen (g_loadPump), prepare pending meshes synchronously across g_pool so BLAS builds start on present #1.
 static void PrepExchange(std::vector<MeshCpu>& pending)
 {
     PrepStart();
+    if (g_loadPump) {
+        std::vector<MeshCpu> work;
+        bool hasFlat = false;
+        {
+            std::lock_guard<std::mutex> l(g_prep.m);
+            for (MeshCpu& m : g_prep.out) g_ready.push_back(std::move(m));
+            g_prep.out.clear();
+            work.swap(g_prep.in);
+            hasFlat = !g_prep.flat.empty();
+        }
+        if (hasFlat) g_prep.cv.notify_all();
+        if (!pending.empty()) {
+            if (work.empty()) work.swap(pending);
+            else {
+                work.reserve(work.size() + pending.size());
+                for (MeshCpu& m : pending) work.push_back(std::move(m));
+                pending.clear();
+            }
+        }
+        if (!work.empty()) {
+            const double t0 = NowMs();
+            PrepBatchCtx ctx = { &work, scene.attrPool != nullptr, CasterCull(), EmissiveLightsOn() };
+            const int chunks = (int)((work.size() + 31) / 32);
+            if (ParallelFor(chunks, PrepChunk, &ctx)) PoolRest();
+            else for (MeshCpu& m : work) PrepOne(m, ctx.attrPool, ctx.cull, ctx.emissive);
+            g_prep.prepared += (long long)work.size();
+            g_prep.microseconds += (long long)((NowMs() - t0) * 1000.0);
+            if (g_ready.empty()) g_ready.swap(work);
+            else {
+                g_ready.reserve(g_ready.size() + work.size());
+                for (MeshCpu& m : work) g_ready.push_back(std::move(m));
+            }
+        }
+        pending.clear();
+        pending.swap(g_ready);
+        return;
+    }
+
+    const bool hadPending = !pending.empty();
+    bool wakeAll = false;
     {
         std::lock_guard<std::mutex> l(g_prep.m);
         for (MeshCpu& m : pending) g_prep.in.push_back(std::move(m));
         for (MeshCpu& m : g_prep.out) g_ready.push_back(std::move(m)); g_prep.out.clear();
+        wakeAll = (g_prep.in.size() > 32) || !g_prep.flat.empty();
     }
-    if (!pending.empty()) g_prep.cv.notify_one();
+    if (hadPending) { if (wakeAll) g_prep.cv.notify_all(); else g_prep.cv.notify_one(); }
     pending.clear(); pending.swap(g_ready);
 }
 static size_t PrepWaiting() { std::lock_guard<std::mutex> l(g_prep.m); return g_prep.in.size() + g_prep.out.size() + g_prep.busy; }
@@ -793,7 +876,9 @@ static int TryRead(ID3D11Buffer* staging, UINT bytes, std::vector<unsigned char>
 static void ReadbackAsync()   // frame thread, in place of ReadbackService's body
 {
     const double budget = g_loadPump ? 0 : ReadMs(), t0 = budget > 0 ? NowMs() : 0; int took = 0;   // (behind the loading screen: no budget)
-    for (int n = 0; n < 12 && g_reads.size() < 64; ++n) {   // this frame's new copies
+    const int maxNew = g_loadPump ? 96 : 12;
+    const size_t maxInFlight = g_loadPump ? 192 : 64;
+    for (int n = 0; n < maxNew && g_reads.size() < maxInFlight; ++n) {   // this frame's new copies
         if (budget > 0 && n >= 2 && NowMs() - t0 > budget * 0.6) break;
         ReadJob j;
         { std::lock_guard<SceneLock> hold(scene.lock); if (g_readbackQueue.empty()) break; j.q = std::move(g_readbackQueue.back()); g_readbackQueue.pop_back();

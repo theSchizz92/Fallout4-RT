@@ -4189,6 +4189,7 @@ namespace hitchrep { size_t ScenePending() { return scenejobs::g_waiting + (scen
 #include "hitch/game_load.inl"      // the game's own loading: F4RHI_GAME_TEXPACE, F4RHI_GAME_TEXSWAPS, F4RHI_GAME_LOADPOLL
 #include "hitch/fast_transition.inl" // Phase 1 transition optimizations: F4RHI_FASTLOAD
 #include "hitch/ext_cell_cache.inl" // Phase 3 exterior 5x5 grid + precombine + BLAS cache: F4RHI_EXTCACHE
+namespace ba2ahead { static size_t TrimIdleBuffers(); }
 #include "hitch/door_preload.inl"   // Phase 4 predictive door pre-streaming via ExtraTeleport: F4RHI_DOORPRELOAD
 #include "hitch/tex_ahead.inl"      // streamed textures unpacked on several threads: F4RHI_TEX_THREADS
 #include "hitch/ba2_ahead.inl"      // Phase 2: BA2 GNRL multi-threaded inflate + CSG fast inflate: F4RHI_BA2_THREADS

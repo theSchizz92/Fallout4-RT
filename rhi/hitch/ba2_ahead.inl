@@ -432,6 +432,47 @@ static void FlushLogIfDue(bool force = false)
     LogLocked(s, NowMs(), force);
 }
 
+static size_t TrimIdleBuffers()
+{
+    State& s = S();
+    std::lock_guard<std::mutex> l(s.lock);
+    if (s.spare.empty() && s.ahead.empty()) return 0;
+
+    size_t freed = 0;
+    for (const auto& kv : s.spare) {
+        if (kv.first) {
+            VirtualFree(kv.first, 0, MEM_RELEASE);
+            freed += kv.second;
+        }
+    }
+    s.spare.clear();
+    s.kept = 0;
+
+    const double now = NowMs();
+    for (auto it = s.ahead.begin(); it != s.ahead.end(); ) {
+        JobPtr& j = *it;
+        if (!j->running && (now - j->queuedMs > 1500.0)) {
+            j->started = true;
+            j->failed = true;
+            if (j->own) {
+                s.held -= j->room;
+                freed += j->room;
+                VirtualFree(j->own, 0, MEM_RELEASE);
+                j->own = nullptr;
+                j->room = 0;
+            }
+            ++s.evicted;
+            it = s.ahead.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    if (freed > 0)
+        s.commitAt.store(0.0, std::memory_order_relaxed);
+    return freed;
+}
+
 static int Close(void* stream, int clearFlags)
 {
     if (!stream) return 0;

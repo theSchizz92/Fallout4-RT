@@ -501,6 +501,23 @@ CALL(PreloadLinkedAreas, void, (void* player))
 {
     if (!F4RHI_DoorPreloadTick(player)) o_PreloadLinkedAreas(player);
 }
+WRAP(AddToPreloadedExtBuffer, void, (void* tes, void* cell))
+{
+    if (F4RHI_DoorPreloadOnAddPreloadedExt(tes, cell)) o_AddToPreloadedExtBuffer(tes, cell);
+}
+WRAP(AddToExteriorBuffer, void, (void* tes, void* cell))
+{
+    F4RHI_DoorPreloadOnAddExtBuffer(tes, cell);
+    o_AddToExteriorBuffer(tes, cell);
+}
+CALL(UnloadPreloadedExtCell, void, (void* dh, void* cell))
+{
+    if (F4RHI_DoorPreloadCanUnloadPreloadedExt(cell, o_AddToExteriorBuffer)) o_UnloadPreloadedExtCell(dh, cell);
+}
+CALL(UnloadReloadPreloadedExtCell, void, (void* dh, void* cell))
+{
+    if (F4RHI_DoorPreloadCanUnloadPreloadedExt(cell, o_AddToExteriorBuffer)) o_UnloadReloadPreloadedExtCell(dh, cell);
+}
 
 // The two lists of places: that of the version that runs is used
 #define CALLSITE(n, g, rva)

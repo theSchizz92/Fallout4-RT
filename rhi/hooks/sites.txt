@@ -162,4 +162,8 @@ wrap  PurgeBufferedCells  0x1400f70a0 extcache
 wrap  SetWorldSpace       0x1400f7a90 extcache
 
 # predictive door pre-streaming (Phase 4)
-call  PreloadLinkedAreas  0x140e9df4e doorpreload
+call  PreloadLinkedAreas           0x140e9df4e doorpreload
+wrap  AddToPreloadedExtBuffer      0x140100330 doorpreload
+wrap  AddToExteriorBuffer          0x1401007a0 doorpreload
+call  UnloadPreloadedExtCell       0x1401009ba doorpreload
+call  UnloadReloadPreloadedExtCell 0x1400ffafa doorpreload

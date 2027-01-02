@@ -1,6 +1,6 @@
-# Fast location transitions (4-stage loading pipeline)
+# Fast location transitions (5-stage loading pipeline)
 
-State: version 1.4.3+ (`f4rhi-1.4`).
+State: version 2.0.0+ (`f4rhi-2.0`).
 
 ## 1. What slows down transitions in Fallout 4 (1.10.163)
 
@@ -83,6 +83,14 @@ every switch off for offline and A/B test harnesses.
   beyond `cancelDist` (`950 u` / 13.5 m on 16 GB, `1150 u` / 16.4 m on 32 GB+).
 - Exposed as a live toggle in `F10 -> Performance -> Loading -> Preload nearby doors`.
 
+### Stage 5 — LRU memory reclamation, staggered cross-WorldSpace `.csg` waves, and turbo `LOADHOLD` BLAS prep
+- Files: `rhi\hitch\ba2_ahead.inl`, `rhi\hitch\door_preload.inl`, `rhi\hitch\scene_jobs.inl`, `rhi\f4rhi.cpp`.
+- **Safe LRU reclamation on 16 GB RAM (`ba2ahead::TrimIdleBuffers` + `EvictOneStaleInteriorSafe`):** Before pausing on the RAM guard when approaching a door, releases idle `ba2_ahead` `VirtualAlloc` spare buffers and stale (>1.5 s) prefetches, then—if still above cap and on a 2.5 s cooldown—evicts at most one stale, detached, unlocked interior cell from the tail of `TES::pInteriorBuffer` (`0x1400fbd00`, scanning `cap - 1` down to `1`, never touching slot `0`, `TransitionCellA`, nearby targets, or Stage 3 `extcache` exterior cells).
+- **Staggered 3-wave cross-WorldSpace pre-warming + multi-key cancellation:** Exterior / cross-WorldSpace doors now warm across three 200 ms waves (Wave 1: 3–5 center/cardinal cells; Wave 2: up to full `3x3` 9-cell kernel via `TES::PreloadWorld(..., true)`; Wave 3: non-blocking outer `5x5` `.csg` precombines via `BGSCombinedCellGeometryDB::RequestPreload` at `0x14035d830`, `IO_TASK_PRIORITY_VERY_LOW`). All queued cell keys (`cancelKeys[9]`) are canceled on walk-away.
+- **`PreloadedExtCellA` ownership & Fast Travel unload guards:** Wraps `TES::AddToPreloadedExtCellBuffer` (`0x140100330`) and `TES::AddToExteriorBuffer` (`0x1401007a0`) so promoted/attached cells never remain duplicated in `PreloadedExtCellA` (`0x1458d0908`), and guards `TESDataHandler::UnloadCell` inside `TES::FreeExteriorBuffer` (`0x1401009ba`) and `TES::ReloadGridCells` (`0x1400ffafa`) so Fast Travel (`TES::ClearAllCells(true, false)`) never unloads a live/attached, player-occupied, or `pExteriorBuffer`-owned exterior cell.
+- **Turbo RT BLAS `Prep` & `ReadbackAsync` during `LOADHOLD`:** While `g_loadPump` is active behind the loading screen, `PrepExchange` prepares all pending meshes synchronously in parallel across `g_pool` so BLAS builds begin on present #1; `PrepThread` uses `O(1)` back-popping (`take = 64`) on bursts and `notify_all()` across workers; `ReadbackAsync` scales to `96` new / `192` in-flight copies behind the loading screen while keeping normal gameplay budgets unchanged.
+- All `1.10.163`-specific hooks and helpers remain strictly guarded by `!GameNew()` for `v2.0.0` (`1.11.240`) compatibility.
+
 ## 3. Measured results
 
 Hardware: Intel Core i5-14600KF, NVIDIA RTX 5060 Ti 16 GB, 16 GB system RAM, Windows 11, Fallout 4 GOG `1.10.163.0`,
@@ -114,3 +122,13 @@ Seven consecutive transitions (`FaneuilHallExt <-> FaneuilHall01 <-> OldCornerBo
 in-interior `pcb` + cold reload of downtown Boston): repeat exits hit `25/25` (`LeaveInterior` 0.04 s, screen 0.61 s,
 hold 0.01 s, 2 BLAS), `pcb` cleanly evicted `25/25` cells, and memory stayed flat at `WorkingSet 5.1–5.5 GB`,
 `Commit 10.9–11.8 GB` with zero crashes.
+
+### 3.4 Stage 5 clean vanilla A/B results (`v2.0.0`, no mods, 16 GB RAM)
+
+| Scenario | Stage 4 (`504f7fa4`) | Stage 5 (`DOORPRELOAD=0`) | Stage 5 (`DOORPRELOAD=1`) | Gain |
+|---|---|---|---|---|
+| Cold Boston (`FaneuilHallExt`, ~12,080 BLAS) | hold 0.95 s (131 presents) | hold **0.86 s** (109 presents) | hold **0.89 s** (109 presents) | **-17%** presents, **-6–9%** `LOADHOLD` |
+| Cross-WorldSpace exit (`DmndValentines01 -> DiamondCityWorld`, 9 cells + 3 `.csg`) | `LeaveInt` 0.45 s, screen 1.20 s | `LeaveInt` 1.15 s, screen 1.47 s | `LeaveInt` **0.05 s**, screen **0.84 s** | **23x** `LeaveInt` vs OFF (**9x** vs Stage 4), **-30%** screen vs Stage 4 |
+| Cold cross-WorldSpace return to downtown Boston (`FaneuilHall01 -> Commonwealth (6,-2)`, 5 cells + 20 `.csg`, post-`SetWorldSpace`) | `LeaveInt` 1.92 s, screen 2.64 s, hold 0.75 s (104 presents) | `LeaveInt` 4.21 s, screen 3.60 s, hold 0.83 s (108 presents) | `LeaveInt` **1.46 s**, screen **2.18 s**, hold **0.57 s** (77 presents) | **2.9x** `LeaveInt` vs OFF (**-24%** vs Stage 4), **-17%** screen, **-24%** hold |
+| Approach frame time (`Approach_DmndGate`, 3 waves + `.csg` streaming) | — | avg 7.23 ms, 1% low 8.44 ms, 0 frames > 1.5x | avg **7.23 ms**, 1% low **8.21 ms**, **0** frames > 1.5x | **0.00 ms** overhead, zero stutter |
+| Live LRU reclaim (`doortest reclaim`: `TrimIdleBuffers` + `0x1400fbd00`) | — | freed **64.0 MB** BA2 + evicted `000788D4`, 0 AV | freed **64.0 MB** BA2 + evicted `00001E47`, 0 AV | Clean reclaim; `extcache` 25/25 intact (`0.00 s` hold) |
