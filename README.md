@@ -1,10 +1,11 @@
-> **Version 1.3 is outdated and gets no more fixes.** The current version is [1.4](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4).
+> **Version 1.3 is outdated and gets no more fixes.** The current version is [2.0](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0). It runs in the newest Fallout 4 from Steam (1.11.240), so you don't have to downgrade the game any more.
 
 ## Versions
 
 | Branch | What it is |
 |---|---|
-| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **the current version.** Animation repairs, AMD FSR Ray Regeneration, fixes for AMD cards. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-1.4/docs/release/RELEASE_NOTES_1.4.md) |
+| [`f4rhi-2.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0) | **the current version.** Runs in Fallout 4 1.11.240 and 1.10.163. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-2.0/docs/release/RELEASE_NOTES_2.0.md) |
+| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **outdated, no more fixes.** Animation repairs, AMD FSR Ray Regeneration, fixes for AMD cards. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-1.4/docs/release/RELEASE_NOTES_1.4.md) |
 | [`f4rhi-1.3`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.3) | **version 1.3, this page: outdated, no more fixes. Everything in it is in 1.4. Last updated 2200 PST 12/28/2026.** [Release notes](docs/release/RELEASE_NOTES_1.3.md) |
 | [`f4rhi-1.2`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.2) | the version before: no metal, and all our settings as rows in the game's own list. [Release notes](docs/release/RELEASE_NOTES_1.2.md) |
 | [`f4rhi-1.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.0) | the first version, kept as it was |
