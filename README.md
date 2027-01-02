@@ -1,3 +1,5 @@
+> **Version 1.4 is outdated and gets no more fixes.** The current version is [2.0](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0). It runs in the newest Fallout 4 from Steam (1.11.240), so you don't have to downgrade the game any more. Its last version is [1.4.5](https://github.com/theSchizz92/Fallout4-RT/releases/tag/v1.4.5), for 1.10.163 only.
+
 ## Download and install
 
 You need **Fallout 4 for PC, version 1.10.163**. The newer versions that Steam installs today do not work, but the old release can be downloaded from Steam using Steam's Console. Use this guide to help: https://forums.nexusmods.com/topic/13494967-downgrading-fallout-4-from-1109840-to-1101630-steam/  
@@ -24,7 +26,8 @@ on your PC, from your own copy. If something is wrong, look at `f4rhi.log` in th
 
 | Branch | What it is |
 |---|---|
-| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **the current version, this page: 1.4.5, 1/1/2027.** New fixes go here. [Release notes](docs/release/RELEASE_NOTES_1.4.md) |
+| [`f4rhi-2.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0) | **the current version.** Runs in Fallout 4 1.11.240 and 1.10.163. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-2.0/docs/release/RELEASE_NOTES_2.0.md) |
+| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **version 1.4, this page: outdated, no more fixes.** Everything in it is in 2.0. [Release notes](docs/release/RELEASE_NOTES_1.4.md) |
 | [`f4rhi-1.3`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.3) | **outdated, no more fixes.** Everything in it is in 1.4. [Release notes](docs/release/RELEASE_NOTES_1.3.md) |
 | [`fallout-classic`](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic) | Fallout 4 played like the first two Fallouts, on top of version 1.2. It gets fixes of its own |
 | [`f4rhi-1.2`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.2) | **outdated, no more fixes.** No metal, and all our settings as rows in the game's own list. [Release notes](docs/release/RELEASE_NOTES_1.2.md) |
