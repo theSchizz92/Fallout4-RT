@@ -1,4 +1,4 @@
-> **Version 1.2 is outdated and gets no more fixes.** The current version is [1.4](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4).
+> **Version 1.2 is outdated and gets no more fixes.** The current version is [2.0](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0). It runs in the newest Fallout 4 from Steam (1.11.240), so you don't have to downgrade the game any more.
 
 # Fallout 4 (PC 1.10.163) on Direct3D 12 with ray tracing
 
@@ -25,7 +25,8 @@ out in Direct3D 12 by a module of our own (`f4rhi.dll`, source in `rhi\`), and o
 
 | Branch | What it is |
 |---|---|
-| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **the current version.** Animation repairs, AMD FSR Ray Regeneration, fixes for AMD cards. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-1.4/docs/release/RELEASE_NOTES_1.4.md) |
+| [`f4rhi-2.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0) | **the current version.** Runs in Fallout 4 1.11.240 and 1.10.163. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-2.0/docs/release/RELEASE_NOTES_2.0.md) |
+| [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **outdated, no more fixes.** Animation repairs, AMD FSR Ray Regeneration, fixes for AMD cards. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-1.4/docs/release/RELEASE_NOTES_1.4.md) |
 | [`f4rhi-1.3`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.3) | **outdated, no more fixes.** Metal drawn as metal, reflections on it, a window for the settings. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-1.3/docs/release/RELEASE_NOTES_1.3.md) |
 | [`f4rhi-1.2`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.2) | **version 1.2, this page: outdated, no more fixes.** [Release notes](docs/release/RELEASE_NOTES_1.2.md) |
 | [`fallout-classic`](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic) | **Fallout Classic**: version 1.2 with a mode that plays Fallout 4 from above, like the first two Fallouts, with fights in turns. An early state with known faults |
