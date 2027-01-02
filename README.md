@@ -71,7 +71,7 @@ out in Direct3D 12 by a module of our own (`f4rhi.dll`, source in `rhi\`), and o
 
 ### New in 2.0.0
 
-- **Runs in the newest Fallout 4 from Steam (1.11.240).** No downgrade. It is about 1.5 % slower there than in 1.10.163: 8.59 against 8.46 ms a frame (nine places, 4K, DLSS Quality, RTX 5090).
+- **Runs in the newest Fallout 4 from Steam (1.11.240).** No downgrade.
 - **Works with the newest script extender, F4SE 0.7.9**, and with F4SE 0.6.23 for 1.10.163. Ten F4SE plugins are tried. The mod "Upscaling" cannot run together with ours; a message says so.
 - **Reflections and distance fog look the same in every DLSS, FSR and XeSS mode.** In 1.10.163, fog became brighter and puddles mirrored the wrong part of the sky at lower modes.
 - **Heat above fires stays above the fire** with "Upscale before effects" on.
