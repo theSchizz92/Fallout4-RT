@@ -1,4 +1,4 @@
-> **Version 1.0 is outdated and gets no more fixes.** The current version is [1.4](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4).
+> **Version 1.0 is outdated and gets no more fixes.** The current version is [2.0](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0). It runs in the newest Fallout 4 from Steam (1.11.240), so you don't have to downgrade the game any more.
 
 # Fallout 4 (PC 1.10.163) on Direct3D 12 with ray tracing
 
