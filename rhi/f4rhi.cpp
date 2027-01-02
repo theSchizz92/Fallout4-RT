@@ -2986,6 +2986,7 @@ extern "C++" { namespace combat { static void Frame(); static bool Console(const
 #include "sun/lodcensus.inl" // F4RHI_LODCENSUS=1: a count of the distant-LOD shapes (log only): LodCensus
 #include "sun/lodcasters.inl" // F4RHI_LODCASTERS=1: the LOD stand-in shapes as casters for the sun's rays: LodCasters; F4RHI_LODDIST: export F4RHI_LodDistances
 #include "burst.inl"   // "burst NAME N" in the console list (a diagnostic): BurstAsk, BurstFrame, BurstInstances, BurstSkinned, BurstLights
+namespace extcache { static bool HoldExteriorBlas(); static bool FastRestoreHold(); static void ClearRestoreHold(); }   // Phase 3: hitch/ext_cell_cache.inl
 #include "hitch/scene_jobs.inl"   // hitch: the scene's work off the main thread or inside a budget (F4RHI_SMOOTH and its parts; docs/port/hitches.md)
 static int MovedLook(const void* geometry) { CasterLook o; if (!CasterRead(geometry, &o)) return 1; return (o.attached ? 1 : 0) | (o.hidden ? 2 : 0); }   // F4RHI_MOVEKEEP=2
 static std::atomic<long> g_aboveGone[2]; static std::atomic<int> g_aboveSaid{ 0 };   // left by F4RHI_KEEPABOVE since the last log line: off the scene root, hidden by a node above; samples named
@@ -3463,7 +3464,7 @@ static void RayViewBuild(const RayViewArgs& a)
     { static bool inWorld = false;   // a line for test scripts: the world (not the menu's few objects, not a loading screen) is being traced
       if (!inWorld && n >= 300) { inWorld = true; if (!g_worldInViewMs) g_worldInViewMs = NowMs(); Log("world: in view (%u objects in the ray tracing scene)", n); } else if (inWorld && n < 50) { inWorld = false; Log("world: out of view"); } }
     // meshes the game has not registered for a while are dropped (it may have freed them)
-    if (scene.frame % 300 == 0) {
+    if (scene.frame % 300 == 0 && !extcache::HoldExteriorBlas()) {
         LifeRead lifeSweep;   // hitch-s1b: for the flattened shapes below; taken before the scene's lock, as the feed takes them
         std::lock_guard<SceneLock> hold(scene.lock);
         if (scenejobs::SweepMs() > 0) scenejobs::SweepList(); else   // hitch: F4RHI_SWEEPMS, only listed here
@@ -3476,7 +3477,9 @@ static void RayViewBuild(const RayViewArgs& a)
     }
     if (scene.frame % 300 == 150) {   // (in a frame of its own since 2026-12-27: with the sweep above up to 6 ms)
         LifeRead lifeSweep; std::lock_guard<SceneLock> hold(scene.lock);
-        for (auto it = g_readback.begin(); it != g_readback.end();) { if (it->second->lastUsed + 900 < scene.frame && (it->second->ready || it->second->failed)) it = g_readback.erase(it); else ++it; }
+        if (!extcache::HoldExteriorBlas()) {
+            for (auto it = g_readback.begin(); it != g_readback.end();) { if (it->second->lastUsed + 900 < scene.frame && (it->second->ready || it->second->failed)) it = g_readback.erase(it); else ++it; }
+        }
         // flattened merge-instanced shapes whose object is gone (freed, or its address given to something else) are let go
         for (auto it = g_merged.begin(); it != g_merged.end();) {
             if (scene.blas.find(it->second.key) == scene.blas.end() && (LifeDead(it->first) || !ShapeStill(it->first, it->second.vtable, it->second.verts))) { it = g_merged.erase(it); ++g_mergedStale; } else ++it;   // hitch-s1b: LifeDead; under lifeSweep
@@ -4180,10 +4183,16 @@ extern "C++" { namespace meter { static bool Console(const char* c); } namespace
 extern "C++" {   // hitch
 #include "hitch/hitch_report.inl"   // hitch: the "hitch:" log lines (F4RHI_HITCH)
 namespace hitchrep { size_t ScenePending() { return scenejobs::g_waiting + (scenejobs::PrepOn() ? scenejobs::PrepWaiting() : 0); } }
+#include "hitch/ram_profile.inl"    // Phase 3: unified 16 GB / 32 GB+ RAM profile & telemetry: F4RHI_RAM_PROFILE
 #include "hitch/load_hold.inl"      // hitch: F4RHI_LOADHOLD, F4RHI_LoadReady
 #include "hitch/hitch_test.inl"     // hitch: F4RHI_HitchTest, for rhi\hitch\test
 #include "hitch/game_load.inl"      // the game's own loading: F4RHI_GAME_TEXPACE, F4RHI_GAME_TEXSWAPS, F4RHI_GAME_LOADPOLL
+#include "hitch/fast_transition.inl" // Phase 1 transition optimizations: F4RHI_FASTLOAD
+#include "hitch/ext_cell_cache.inl" // Phase 3 exterior 5x5 grid + precombine + BLAS cache: F4RHI_EXTCACHE
+namespace ba2ahead { static size_t TrimIdleBuffers(); }
+#include "hitch/door_preload.inl"   // Phase 4 predictive door pre-streaming via ExtraTeleport: F4RHI_DOORPRELOAD
 #include "hitch/tex_ahead.inl"      // streamed textures unpacked on several threads: F4RHI_TEX_THREADS
+#include "hitch/ba2_ahead.inl"      // Phase 2: BA2 GNRL multi-threaded inflate + CSG fast inflate: F4RHI_BA2_THREADS
 #include "hitch/umbra_query.inl"    // the game's Umbra visibility query: F4RHI_UMBRA_STATS / _NOSHADOW / _EARLY / _JOBS, export F4RHI_Umbra
 }
 
@@ -4196,7 +4205,7 @@ static void PostScalePresent();   // dlss/menu_scale.inl (F4RHI_POSTSCALE, F4RHI
 __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* renderTargetManager, void* mainContext)
 {
     joblog::FrameMark jobFrame; hitchrep::Frame(); hitch::Scope hsFrame(hitch::kDllOther);   // hitch: the frame's line, then this function's own time
-    scenejobs::FeedArm(); loadhold::Frame(); gameload::Frame(); FogTick(); ColourTick(); metal::Tick(); VramTick(); TexDetailTick(); MvTick(); TexRangeTick(); fargrass::Tick(); fovopt::Tick(); bumps::Tick(); doorstep::Tick(); stuck::Tick(); tpose::Tick(); walk::Tick(); menuaa::Tick(); reload::Tick(); landed::Tick(); twice::Tick(); campath::Tick(); if (!GameNew()) classic::Frame();   // hitch
+    scenejobs::FeedArm(); loadhold::Frame(); gameload::Frame(); if (!GameNew()) { fastload::Frame(); extcache::Frame(); doorpreload::Frame(); if (OnMainThread()) ba2ahead::FlushLogIfDue(); } FogTick(); ColourTick(); metal::Tick(); VramTick(); TexDetailTick(); MvTick(); TexRangeTick(); fargrass::Tick(); fovopt::Tick(); bumps::Tick(); doorstep::Tick(); stuck::Tick(); tpose::Tick(); walk::Tick(); menuaa::Tick(); reload::Tick(); landed::Tick(); twice::Tick(); campath::Tick(); if (!GameNew()) classic::Frame();   // hitch
     { static bool profAsked = false; if (!profAsked && OnMainThread()) { profAsked = true; standstill::Start(); if (EnvIs("F4RHI_PROFILE", "1")) prof::Start(); } }
     { static bool stacksAsked = false; if (!stacksAsked) { stacksAsked = true; char t[16]; if (GetEnvironmentVariableA("F4RHI_STACKS", t, sizeof t) && atoi(t) > 0) prof::StartStacks(atoi(t)); } }
     static int on = 0; static bool wasDown = false, said = false, envRead = false;
@@ -4446,6 +4455,7 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
                 else if (!strcmp(c, "feedtrace")) scenejobs::g_feedMarkCount = 0;   // hitch\scene_jobs.inl
                 else if (!strncmp(c, "spin ", 5)) cullglue::TurnStart(c + 5);   // the same turn, and the list goes on at once ("spin 0 360 6|measure NAME 6")
                 else if (!strncmp(c, "loadprof ", 9)) loadprof::Mark(c + 9);
+                else if (!strncmp(c, "doortest ", 9)) { if (GameNew()) Log("console: doortest: only in 1.10.163"); else doorpreload::Console(c + 9); }
                 else if (!strncmp(c, "ramplog ", 8)) { g_rampLogStart = true; g_rampLogUntil = real + atof(c + 8) * 1000.0; }   // the present-time block compares with NowMs, not with this list's clock
                 else if (!strncmp(c, "loadflags ", 10)) { loadprof::g_loadFlags = (unsigned)strtoul(c + 10, nullptr, 0) & 1u; Log("console: load flags 0x%x", loadprof::g_loadFlags.load()); }
                 else if (!strncmp(c, "fpscap ", 7)) { g_fpsCap = atoi(c + 7) > 0 ? atoi(c + 7) : 0; Log("console: presents held to %d a second (0: not held)", g_fpsCap.load()); }

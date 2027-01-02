@@ -126,10 +126,10 @@ CALL(LoadingFrameEnd, void*, (void* a, void* b, void* c, void* d))
         LARGE_INTEGER now; QueryPerformanceCounter(&now); const LONG64 second = G<LONG64>(AT(0x145b5b6b0)); LONG64 spent = second > 0 ? (now.QuadPart - s_loadFrame) * 1000 / second : 0; if (spent < 0) spent = 0;
         const unsigned least = (ms + 1) / 2; ms = spent >= (LONG64)(ms - least) ? least : ms - (unsigned)spent;
     }
-    if (ms) Sleep(ms);
+    if (ms && !F4RHI_LoadHolding()) Sleep(ms);
     return r;
 }
-MID(LoadingHold) { for (int i = 0; i < 2000 && !F4RHI_LoadReady(); ++i) Sleep(8); }   // the screen stays until the world can be drawn whole
+MID(LoadingHold) { const DWORD slice = F4RHI_FastLoadOn() ? 2 : 8; const int limit = F4RHI_FastLoadOn() ? 8000 : 2000; for (int i = 0; i < limit && !F4RHI_LoadReady(); ++i) Sleep(slice); }   // the screen stays until the world can be drawn whole
 MID(LoadingPoll)   // the loading thread's sleep of 50 ms ends when there is work
 {
     if (c.rcx != 50) return;
@@ -385,6 +385,140 @@ MID(WaterLampMid)
 #include "patches_light.inl"
 #include "patches_draw.inl"
 
+// --- fast transitions (Phase 1) ----------------------------------------------------------------------------------------------------------
+static double FastLoadMs(LARGE_INTEGER t0, LARGE_INTEGER t1)
+{
+    static LARGE_INTEGER freq = {}; if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    return freq.QuadPart ? (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart : 0.0;
+}
+WRAP(ShowLoadingMenu, void, (void* tes, void* loc, bool f1, bool f2))
+{
+    F4RHI_FastLoadEvent(1, loc, 0.0);
+    o_ShowLoadingMenu(tes, loc, f1, f2);
+}
+WRAP(HideLoadingMenu, void, (void* tes, void* loc, bool skipFade, float dur, bool forceClose))
+{
+    F4RHI_FastLoadEvent(2, loc, 0.0);
+    o_HideLoadingMenu(tes, loc, skipFade, dur, forceClose);
+}
+WRAP(LoadInterior, void, (void* tes, void* cell, const void* pos))
+{
+    LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
+    F4RHI_DoorPreloadEvent(1, cell);
+    F4RHI_ExtCacheLoadInterior(0, tes, cell);
+    o_LoadInterior(tes, cell, pos);
+    F4RHI_ExtCacheLoadInterior(1, tes, cell);
+    F4RHI_DoorPreloadEvent(5, cell);
+    QueryPerformanceCounter(&t1);
+    F4RHI_FastLoadEvent(3, cell, FastLoadMs(t0, t1));
+}
+WRAP(LeaveInterior, void, (void* tes, const void* pos))
+{
+    LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
+    F4RHI_DoorPreloadEvent(2, tes);
+    F4RHI_ExtCacheLeaveInterior(0, tes);
+    o_LeaveInterior(tes, pos);
+    F4RHI_ExtCacheLeaveInterior(1, tes);
+    F4RHI_DoorPreloadEvent(6, tes);
+    QueryPerformanceCounter(&t1);
+    F4RHI_FastLoadEvent(4, nullptr, FastLoadMs(t0, t1));
+}
+CALL(PurgeTexLoadInt1, void, (uint8_t v)) { if (!F4RHI_FastLoadSkipPurge(1)) o_PurgeTexLoadInt1(v); }
+CALL(PurgeTexLoadInt2, void, (uint8_t v)) { if (!F4RHI_FastLoadSkipPurge(2)) o_PurgeTexLoadInt2(v); }
+CALL(PurgeTexLoadInt3, void, (uint8_t v)) { if (!F4RHI_FastLoadSkipPurge(3)) o_PurgeTexLoadInt3(v); }
+CALL(PurgeTexLeaveInt, void, (uint8_t v)) { if (!F4RHI_FastLoadSkipPurge(4)) o_PurgeTexLeaveInt(v); }
+CALL(PurgeTexAreaShift, void, (uint8_t v)) { if (!F4RHI_FastLoadSkipPurge(5)) o_PurgeTexAreaShift(v); }
+
+// --- BA2 & CSG fast decompression (Phase 2) ----------------------------------------------------------------------------------------------
+WRAP(Ba2ReaderDtor, void, (void* self))
+{
+    F4RHI_Ba2Close(self, 0);
+    o_Ba2ReaderDtor(self);
+}
+WRAP(Ba2ReaderOpen, unsigned, (void* self))
+{
+    return F4RHI_Ba2Open(self) ? 0u : o_Ba2ReaderOpen(self);
+}
+WRAP(Ba2ReaderRead, unsigned, (void* self, void* buf, uint64_t bytes, uint64_t* outRead))
+{
+    const int r = F4RHI_Ba2Read(self, buf, bytes, outRead);
+    if (r > 0) return 0u;
+    if (r < 0) return 3u;
+    return o_Ba2ReaderRead(self, buf, bytes, outRead);
+}
+WRAP(Ba2ReaderSeek, unsigned, (void* self, int64_t offset, int whence, uint64_t* outPos))
+{
+    unsigned err = 0;
+    if (F4RHI_Ba2Seek(self, offset, whence, outPos, &err)) return err;
+    return o_Ba2ReaderSeek(self, offset, whence, outPos);
+}
+WRAP(Ba2ReaderPrefetch, unsigned, (void* self, unsigned priority))
+{
+    return F4RHI_Ba2Prefetch(self) ? 0u : o_Ba2ReaderPrefetch(self, priority);
+}
+WRAP(Ba2ReaderClose, void, (void* self))
+{
+    if (!F4RHI_Ba2Close(self, 1)) o_Ba2ReaderClose(self);
+}
+CALL(CsgInflate, int, (void* zstream, int flush))
+{
+    return F4RHI_CsgInflate(zstream, flush) ? 1 : o_CsgInflate(zstream, flush);
+}
+
+// --- exterior cell cache (Phase 3) -------------------------------------------------------------------------------------------------------
+WRAP(CellDetach, void, (void* cell, uint8_t detachHavok, uint8_t duringUnload))
+{
+    F4RHI_ExtCacheCellDetach(cell, detachHavok, duringUnload, o_CellDetach);
+}
+MID(DetachRefKeep3D)
+{
+    if (F4RHI_ExtCacheKeepRef3D((void*)c.rbx)) c.Goto(AT(0x1403c3f7full));
+}
+WRAP(DetachCombinedArt, void, (void* cell))
+{
+    if (!F4RHI_ExtCacheSkipCombinedDetach(cell)) o_DetachCombinedArt(cell);
+}
+WRAP(UnloadCell, void, (void* dh, void* cell))
+{
+    F4RHI_ExtCacheOnUnloadCell(cell);
+    o_UnloadCell(dh, cell);
+}
+WRAP(PurgeBufferedCells, void, (void* tes))
+{
+    F4RHI_DoorPreloadEvent(3, tes);
+    F4RHI_ExtCacheOnPurge(tes);
+    o_PurgeBufferedCells(tes);
+}
+WRAP(SetWorldSpace, void, (void* tes, void* world, uint8_t initPos))
+{
+    F4RHI_DoorPreloadEvent(4, world);
+    F4RHI_ExtCacheOnSetWorldSpace(tes, world);
+    o_SetWorldSpace(tes, world, initPos);
+}
+
+// --- predictive door pre-streaming (Phase 4) ---------------------------------------------------------------------------------------------
+CALL(PreloadLinkedAreas, void, (void* player))
+{
+    if (!F4RHI_DoorPreloadTick(player)) o_PreloadLinkedAreas(player);
+}
+WRAP(AddToPreloadedExtBuffer, void, (void* tes, void* cell))
+{
+    if (F4RHI_DoorPreloadOnAddPreloadedExt(tes, cell)) o_AddToPreloadedExtBuffer(tes, cell);
+}
+WRAP(AddToExteriorBuffer, void, (void* tes, void* cell))
+{
+    F4RHI_DoorPreloadOnAddExtBuffer(tes, cell);
+    o_AddToExteriorBuffer(tes, cell);
+}
+CALL(UnloadPreloadedExtCell, void, (void* dh, void* cell))
+{
+    if (F4RHI_DoorPreloadCanUnloadPreloadedExt(cell, o_AddToExteriorBuffer)) o_UnloadPreloadedExtCell(dh, cell);
+}
+CALL(UnloadReloadPreloadedExtCell, void, (void* dh, void* cell))
+{
+    if (F4RHI_DoorPreloadCanUnloadPreloadedExt(cell, o_AddToExteriorBuffer)) o_UnloadReloadPreloadedExtCell(dh, cell);
+}
+
 // The two lists of places: that of the version that runs is used
 #define CALLSITE(n, g, rva)
 #define IMM(n, g, rva, size, from, to)
@@ -444,7 +578,11 @@ extern "C" __declspec(dllexport) int __cdecl F4RHI_HookGame(void)
         if (tell) MessageBoxA(nullptr, "The mod \"Upscaling\" (Upscaling.dll) and Fallout 4 RT cannot run together: both change the resolution the game is drawn at.\n\nFallout 4 RT has DLSS, FSR and XeSS built in, so the mod is not needed. Turn it off in your mod manager, then start the game again.\n\nThe game now starts without ray tracing.", "Fallout 4 RT", MB_ICONWARNING | MB_SETFOREGROUND);
         return 0;
     }
-    g_exe = exe; if (GameNew() ? HooksInstall(kSites240, sizeof kSites240 / sizeof *kSites240) : HooksInstall(kSites, sizeof kSites / sizeof *kSites)) return 1;
+    g_exe = exe;
+    if (GameNew() ? HooksInstall(kSites240, sizeof kSites240 / sizeof *kSites240) : HooksInstall(kSites, sizeof kSites / sizeof *kSites)) {
+        if (!GameNew() && o_DetachCombinedArt) F4RHI_ExtCacheBind(o_DetachCombinedArt);
+        return 1;
+    }
     if (tell) MessageBoxA(nullptr, "Fallout 4 RT could not start: this Fallout4.exe is not the usual one of version 1.10.163 or 1.11.240, or another mod changed it first. The game now starts without ray tracing.\n\nThe file f4rhi.log in the game folder has the details.", "Fallout 4 RT", MB_ICONWARNING | MB_SETFOREGROUND);
     g_exe = nullptr; return 0;
 }

@@ -24,7 +24,7 @@ static bool OptionApply(int, const char* name, const char* value)
     if (!strcmp(n, "PIPBOYSCALE")) { g_menuScale.pipAsked = -1; return true; }
     if (!strcmp(n, "POSTSCALE")) { g_menuScale.postAsked = -1; return true; }
     if (!strcmp(n, "DLSS") || !strcmp(n, "UPSCALER") || !strcmp(n, "DLSS_RR") || !strcmp(n, "FG")) { if (g.mode == 2) return false; g_upLiveAt.store(NowMs() + 250); return true; }   // (UpscalerLive takes them over; without a device yet the start does)
-    for (const char* k : { "WAVES", "FOG_BRIGHT", "FOG_FAR", "FOG_STYLE", "AIR", "AIR_WARM", "GRASS_FAR", "LODCASTERS_RANGE", "FRESH", "CLASSIC", "CLASSIC_SELF", "CLASSIC_WASD", "CLASSIC_CLEANSTEP", "CLASSIC_SECTIONS", "CLASSIC_BOUNCES", "CLASSIC_PIPLIGHT", "HDR_COLOUR", "FAR_COLOUR", "GI_COLOUR", "GI_SUNSCALE", "DLSS_RR_HUE", "RAYREGEN", "COUNTER", "TEX_DETAIL", "SHARPEN" }) if (!strcmp(n, k)) return true;   // (read again within half a second, through f4opt::Env)
+    for (const char* k : { "WAVES", "FOG_BRIGHT", "FOG_FAR", "FOG_STYLE", "AIR", "AIR_WARM", "GRASS_FAR", "LODCASTERS_RANGE", "FRESH", "CLASSIC", "CLASSIC_SELF", "CLASSIC_WASD", "CLASSIC_CLEANSTEP", "CLASSIC_SECTIONS", "CLASSIC_BOUNCES", "CLASSIC_PIPLIGHT", "HDR_COLOUR", "FAR_COLOUR", "GI_COLOUR", "GI_SUNSCALE", "DLSS_RR_HUE", "RAYREGEN", "COUNTER", "TEX_DETAIL", "SHARPEN", "DOORPRELOAD" }) if (!strcmp(n, k)) return true;   // (read again within half a second, through f4opt::Env)
     if (!strncmp(n, "FOV_", 4)) { fovopt::again = true; return true; }
     if (!strcmp(n, "FLARESCALE")) { g_flareAsked = -1; return true; }
     if (!strcmp(n, "DLSS_HDR")) return true;   // (DlssHdrPresent reads it again within a quarter of a second)
@@ -48,7 +48,7 @@ static void OptionsLog()
         ignored ? " (ignored: F4RHI_INI=0)" : t.fileRead ? "" : " (no such file)", n[f4opt::SRC_DEFAULT], f4opt::DefaultsOn() ? "the play configuration" : "everything off: F4RHI_DEFAULTS=0 or another mode than native", line.c_str());
     {   // the switches outside the table that the play configuration set (options.h PlaySwitches), as they read now
         int count = 0; const f4opt::PlayValue* k = f4opt::PlaySwitches(&count); std::string s; char e[64];
-        for (int i = 0; i < count; ++i) { s += i ? ", " : ""; s += k[i].name + 6; s += "="; s += GetEnvironmentVariableA(k[i].name, e, sizeof e) ? e : "(unset)"; s += i < 32 && t.seeded[i] ? "" : " (env)"; }
+        for (int i = 0; i < count; ++i) { s += i ? ", " : ""; s += k[i].name + 6; s += "="; s += GetEnvironmentVariableA(k[i].name, e, sizeof e) ? e : "(unset)"; s += i < f4opt::Table::SWITCHES && t.seeded[i] ? "" : " (env)"; }
         Log("options: switches without a menu row (unmarked: built-in default; env: from the environment or not defaulted): %s", s.c_str());
     }
     optwin::Start();
