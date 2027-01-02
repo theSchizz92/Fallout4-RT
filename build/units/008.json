@@ -32872,6 +32872,9 @@
 }
 ],
 "symbols":{
+"__imp_GetModuleHandleA":"0x142c173c0",
+"__imp_GetProcAddress":"0x142c17498",
+"?DAT_145b5b6d4@f4rhi_ft@@3MA":"0x145b5b6d4",
 "??0BSFixedString@f4m_140f498d0@@QEAA@PEBD@Z":"0x141b41d40",
 "??_C@_0N@BAIBONLA@ForceRelease?$AA@":"0x142d490b0",
 "?ActivatePickRef@PlayerCharacter@f4m_140f49d80@@QEAA_NXZ":"0x140eacf30",

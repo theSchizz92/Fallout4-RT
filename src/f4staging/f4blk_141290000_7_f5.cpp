@@ -3,6 +3,8 @@
 #include "f4_common.h"
 #include <new>
 
+#include "f4rhi_frametime.h"
+
 // @f4 0x141297770
 namespace f4m_141297770 {
 // Interned string handle; its constructor is the game's.
@@ -136,6 +138,8 @@ extern float DAT_1438082d0;
 // src: PC_PDB_2019 0x141297770
 void LoadingMenu::HandleEvent(const ButtonEvent* apEvent)
 {
+    // F4RHI: a held trigger zooms by a step per frame; with F4RHI_FT_INPUT, per 1/60 s
+    const float fHeldFrames = (F4RHI_FrameTime() & F4RHI_FT_INPUT) != 0 ? F4RHI_Frames(F4RHI_RealDelta) : 1.0f;
     if (apEvent->device == 2)
     {
         // Q14: initialisation of the local static XButtonStr, written out.
@@ -170,7 +174,7 @@ void LoadingMenu::HandleEvent(const ButtonEvent* apEvent)
         }
         if (apEvent->GetUserEvent()->pData == DAT_145a5fa20.pData && apEvent->fValue != 0.0f && apEvent->fHeldDownSecs >= 0.0f)
         {
-            AdjustZoom(-DAT_1438082d0);
+            AdjustZoom(-DAT_1438082d0 * fHeldFrames);
         }
         else
         {
@@ -184,7 +188,7 @@ void LoadingMenu::HandleEvent(const ButtonEvent* apEvent)
                 atexit(FUN_142bc70c0);
             }
             if (apEvent->GetUserEvent()->pData == DAT_145a5fa50.pData && apEvent->fValue != 0.0f && apEvent->fHeldDownSecs >= 0.0f)
-                AdjustZoom(DAT_1438082d0);
+                AdjustZoom(DAT_1438082d0 * fHeldFrames);
         }
     }
 

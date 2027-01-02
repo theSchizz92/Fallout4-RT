@@ -8,6 +8,8 @@
 #include "TESForm.h"
 #include "NiRefObject.h"
 
+#include "f4rhi_frametime.h"
+
 // @f4 0x140f49510
 namespace f4m_140f49510 {
 // AutoMoveHandler::HandleEvent(const ButtonEvent*): when the auto-move button is let go (value 0, held time not
@@ -139,7 +141,11 @@ void FUN_140f49540(State_140f49540* source, Action_140f49540* action)
 
         StringRef_140f49540* other = action->unk10();
         float scale = (other->value == DAT_145ad42f0) ? DAT_142c48d60 : DAT_142c4b1f0;
-        FUN_140eb0260(DAT_145aa4388, source->mode, scale * action->magnitude * DAT_142c54428);
+        float angle = scale * action->magnitude * DAT_142c54428;
+        // F4RHI: a fixed angle per button event, and a held button sends one every frame; with F4RHI_FT_INPUT, per 1/60 s
+        if ((F4RHI_FrameTime() & F4RHI_FT_INPUT) != 0)
+            angle *= F4RHI_Frames(F4RHI_RealDelta);
+        FUN_140eb0260(DAT_145aa4388, source->mode, angle);
     }
 
     action->phase = 2;

@@ -86941,6 +86941,9 @@
 }
 ],
 "symbols":{
+"__imp_GetModuleHandleA":"0x142c173c0",
+"__imp_GetProcAddress":"0x142c17498",
+"?DAT_145b5b6d4@f4rhi_ft@@3MA":"0x145b5b6d4",
 "??0BSFixedString@f4m_141297770@@QEAA@PEBD@Z":"0x141b41d40",
 "??_C@_07MEJPILDH@XButton?$AA@":"0x142d18530",
 "??_C@_08BOMEJGFF@RTrigger?$AA@":"0x142d11d30",
@@ -87081,6 +87084,9 @@
 }
 ],
 "symbols":{
+"__imp_GetModuleHandleA":"0x142c173c0",
+"__imp_GetProcAddress":"0x142c17498",
+"?DAT_145b5b6d4@f4rhi_ft@@3MA":"0x145b5b6d4",
 "??_C@_00CNPNBAHC@?$AA@":"0x142c4bb83",
 "?AdjustPan@LoadingMenu@f4m_141297120@@IEAAXAEBVNiPoint2@2@@Z":"0x141298ed0",
 "?AdjustZoom@LoadingMenu@f4m_141297120@@IEAAXM@Z":"0x1412990f0",

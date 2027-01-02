@@ -6,6 +6,8 @@
 #include "TESForm.h"
 #include "Setting.h"
 
+#include "f4rhi_frametime.h"
+
 // @f4 0x141297120
 #pragma push_macro("NIPOINT3COPY_SPECIAL_MEMBERS")
 namespace f4m_141297120 {
@@ -179,33 +181,39 @@ void LoadingMenu::AdvanceMovie(float afTimeDelta, unsigned __int64 auiTime)
         LeftStickReady = !LeftStickWasPreviouslyActive;
         RightStickReady = !RightStickWasPreviouslyActive;
     }
+    // F4RHI: the mouse has moved a distance, not at a speed: times the frame length, the same movement turns the model less
+    // the higher the frame rate. With F4RHI_FT_INPUT it is times 1/60 s.
+    const bool bPerTime = (F4RHI_FrameTime() & F4RHI_FT_INPUT) != 0;
+    const float fMouse = bPerTime ? 1.0f / 60.0f : afTimeDelta;
     tagPOINT cursorPos;
     GetCursorPos(&cursorPos);
     if (DAT_145adbea0.x != cursorPos.x || DAT_145adbea0.y != cursorPos.y) {
         if (GetAsyncKeyState(1)) {
-            RotateModel(-((float)(cursorPos.x - DAT_145adbea0.x) * afTimeDelta * DAT_143808280.uValue.f));
+            RotateModel(-((float)(cursorPos.x - DAT_145adbea0.x) * fMouse * DAT_143808280.uValue.f));
             LastUserInteractTime = auiTime;
             int zoomDelta = cursorPos.y - DAT_145adbea0.y;
             AutoRotate = false;
-            AdjustZoom((float)zoomDelta * afTimeDelta * DAT_143808298.uValue.f);
+            AdjustZoom((float)zoomDelta * fMouse * DAT_143808298.uValue.f);
         }
         DAT_145adbea0 = cursorPos;
     }
+    // F4RHI: a held key pans by a step per frame; with F4RHI_FT_INPUT, per 1/60 s
+    const float fPan = bPerTime ? DAT_143808268.uValue.f * F4RHI_Frames(afTimeDelta) : DAT_143808268.uValue.f;
     bool keyDown = false;
     if (!PCKeysDebounced && DAT_145adbe48.QLength() && GetAsyncKeyState(*DAT_145adbe48.QString())) {
-        AdjustPan(NiPoint2(0.0f, DAT_143808268.uValue.f));
+        AdjustPan(NiPoint2(0.0f, fPan));
         keyDown = true;
     }
     if (!PCKeysDebounced && DAT_145adbe50.QLength() && GetAsyncKeyState(*DAT_145adbe50.QString())) {
-        AdjustPan(NiPoint2(0.0f, -DAT_143808268.uValue.f));
+        AdjustPan(NiPoint2(0.0f, -fPan));
         keyDown = true;
     }
     if (!PCKeysDebounced && DAT_145adbe58.QLength() && GetAsyncKeyState(*DAT_145adbe58.QString())) {
-        AdjustPan(NiPoint2(-DAT_143808268.uValue.f, 0.0f));
+        AdjustPan(NiPoint2(-fPan, 0.0f));
         keyDown = true;
     }
     if (!PCKeysDebounced && DAT_145adbe60.QLength() && GetAsyncKeyState(*DAT_145adbe60.QString())) {
-        AdjustPan(NiPoint2(DAT_143808268.uValue.f, 0.0f));
+        AdjustPan(NiPoint2(fPan, 0.0f));
         keyDown = true;
     }
     if (!PCKeysDebounced && DAT_145adbe68.QLength()) {

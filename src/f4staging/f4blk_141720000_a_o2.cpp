@@ -299,6 +299,9 @@ struct hkbBlendCurveUtils {
 // src: PC_PDB_2019 0x14172a880
 float hkbBlendCurveUtils::evaluateBlendCurve(int blendCurve, float t)
 {
+	// Changed from the original: the limits are put on t too. The curves only go from 0 to 1 while t does; past the end (t over 1.5, or infinite for
+	// a blend of no length) the smooth ones fall below 0, and a blend that was over was given the weight 0 in place of 1.
+	t = t > 1.0f ? 1.0f : (t < 0.0f ? 0.0f : t);
 	float t2 = t * t;
 	float t3 = t2 * t;
 	float result;
