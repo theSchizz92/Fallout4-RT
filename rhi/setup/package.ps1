@@ -1,8 +1,8 @@
 # Puts the download together: one folder with Install.cmd, files\ (what goes beside Fallout4.exe), tools\ (setup.ps1 and what makes the shaders) and LICENCES.txt.
 # Everything named here is a file of ours or one its maker allows to be passed on inside a program. Nothing of the game goes in.
 #   -Python   the folder of Python's embeddable package for Windows x64 (python.org)     -Dxc   the folder with dxc.exe and dxcompiler.dll (Microsoft's DirectX Shader Compiler)
-#   -Dlss     the DLSS SDK     -Fsr   folder with the signed amd_fidelityfx_*.dll (optional)     -Xess   folder with libxess.dll (optional)     -Licence   more licence texts, each as 'whose it is=file'
-param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Python, [Parameter(Mandatory)][string]$Dxc, [string]$Dlss = 'C:\F4Toolchain\DLSS', [string]$Fsr = '', [string]$Xess = '', [string[]]$Licence = @(), [string]$Zip = '')
+#   -Dlss     the DLSS SDK     -Fsr   folder with the signed amd_fidelityfx_*.dll (optional)     -Xess   folder with libxess.dll (optional)     -Agility   the Agility SDK's folder with D3D12Core.dll for x64 (optional; installed on Windows 10 only)     -Licence   more licence texts, each as 'whose it is=file'
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Python, [Parameter(Mandatory)][string]$Dxc, [string]$Dlss = 'C:\F4Toolchain\DLSS', [string]$Fsr = '', [string]$Xess = '', [string]$Agility = '', [string[]]$Licence = @(), [string]$Zip = '')
 $ErrorActionPreference = 'Stop'; $rhi = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path); $root = Split-Path -Parent $rhi
 if (Test-Path -LiteralPath $Out) { throw "$Out is there already: name a new folder" }
 $t = "$Out\tools"; New-Item -ItemType Directory -Force "$Out\files", "$t\python", "$t\dxc", "$t\devtools\shaders", "$t\rhi\fwd" | Out-Null
@@ -10,7 +10,8 @@ Copy-Item "$rhi\out\f4rhi.dll", "$rhi\out\loader\X3DAudio1_7.dll" "$Out\files"
 Copy-Item "$Dlss\lib\Windows_x86_64\rel\nvngx_dlss.dll", "$Dlss\lib\Windows_x86_64\rel\nvngx_dlssd.dll", "$Dlss\lib\Windows_x86_64\rel\nvngx_dlssg.dll" "$Out\files"
 if ($Fsr) { Copy-Item "$Fsr\amd_fidelityfx_loader_dx12.dll", "$Fsr\amd_fidelityfx_upscaler_dx12.dll", "$Fsr\amd_fidelityfx_denoiser_dx12.dll" "$Out\files" }
 if ($Xess) { Copy-Item "$Xess\libxess.dll" "$Out\files" }
-foreach ($d in Get-ChildItem "$Out\files\nvngx_*.dll", "$Out\files\amd_*.dll", "$Out\files\libxess.dll" -ErrorAction SilentlyContinue) { $s = Get-AuthenticodeSignature -LiteralPath $d.FullName; if ($s.Status -ne 'Valid') { throw "$($d.Name) is not signed by its maker: $($s.Status)" } }
+if ($Agility) { New-Item -ItemType Directory "$Out\files\D3D12" | Out-Null; Copy-Item "$Agility\D3D12Core.dll" "$Out\files\D3D12" }
+foreach ($d in Get-ChildItem "$Out\files\nvngx_*.dll", "$Out\files\amd_*.dll", "$Out\files\libxess.dll", "$Out\files\D3D12\D3D12Core.dll" -ErrorAction SilentlyContinue) { $s = Get-AuthenticodeSignature -LiteralPath $d.FullName; if ($s.Status -ne 'Valid') { throw "$($d.Name) is not signed by its maker: $($s.Status)" } }
 Copy-Item "$Python\*" "$t\python" -Recurse; Copy-Item "$Dxc\dxc.exe", "$Dxc\dxcompiler.dll" "$t\dxc"   # (not dxil.dll: this compiler checks and signs by itself since 1.8.2505, and the shaders come out the same without it)
 foreach ($n in 'extract', 'pipeline', 'decompile', 'dxbc', 'fwd', 'package', 'sdk', 'verify', 'mv', 'named') { Copy-Item "$root\devtools\shaders\$n.py" "$t\devtools\shaders" }
 New-Item -ItemType Directory "$t\devtools\psoscan" | Out-Null; Copy-Item "$root\devtools\pso_scan.py" "$t\devtools"; Copy-Item "$root\devtools\psoscan\*.py", "$root\devtools\psoscan\seen.tsv" "$t\devtools\psoscan"

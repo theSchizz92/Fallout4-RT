@@ -27,6 +27,7 @@ CREDITS
   - NVIDIA DLSS: this mod uses the NVIDIA DLSS SDK. (C) NVIDIA Corporation. NVIDIA, GeForce RTX and NVIDIA DLSS are
     trademarks of NVIDIA Corporation.
   - AMD FidelityFX: (C) Advanced Micro Devices, Inc.     - Intel XeSS: (C) Intel Corporation.
+  - Microsoft's Direct3D 12 runtime (D3D12Core.dll, installed on Windows 10 only): (C) Microsoft Corporation.
   - The code that starts the renderer in the unchanged game is from Afterglow (local-ai-demon). The idea of a setup
     program came from jakeypiez.
   - f4_decomp (momusdigital), Python, Microsoft DirectX Shader Compiler. All licences are in LICENCES.txt.

@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $tools = Split-Path -Parent $MyInvocation.MyCommand.Path; $files = Join-Path (Split-Path -Parent $tools) 'files'
 # The versions of the game the renderer runs in: how many shaders each has and the checksum of its shader package. Stamp: the exe's own time stamp, where the renderer knows that one exe only (rhi\game.h)
 $known = [ordered]@{ '1.10.163.0' = @{ Count = 2013; Package = 'b8ddf1ce40d90636104f5b54f2f0b307'; Stamp = 0 }; '1.11.240.0' = @{ Count = 2016; Package = '83c71550525a5ca952ba711c06f48679'; Stamp = 0x6a727fcc } }
-$runs = 'The renderer runs in version 1.10.163 and in version 1.11.240.'; $shaders = 'f4rhi_shaders.bin'; $plan = 'f4rhi_pso_plan.bin'; $loader = 'X3DAudio1_7.dll'; $other = 'X3DAudio1_7_mod.dll'
+$runs = 'The renderer runs in version 1.10.163 and in version 1.11.240.'; $shaders = 'f4rhi_shaders.bin'; $plan = 'f4rhi_pso_plan.bin'; $loader = 'X3DAudio1_7.dll'; $other = 'X3DAudio1_7_mod.dll'; $core = 'D3D12\D3D12Core.dll'
 $release = if (Test-Path "$tools\version.txt") { (Get-Content "$tools\version.txt" -TotalCount 1).Trim() } else { 'test' }
 
 function Tell([int]$Percent, [string]$Text) { $line = "$Percent|$Text"; if ($Talk) { [IO.File]::AppendAllText($Talk, "$line`n") } else { $line } }
@@ -73,6 +73,7 @@ function Install-All {
     if ($known[$v].Stamp -and (Get-Stamp $Game) -ne $known[$v].Stamp) { throw "This Fallout4.exe says that it is version $($v -replace '\.0$'), but it is not the one Steam installs. The renderer knows only that one. Nothing was changed." }
     if (-not (Test-Path -LiteralPath (Join-Path $Game 'Data\Fallout4 - Shaders.ba2'))) { throw 'The file Data\Fallout4 - Shaders.ba2 is not in this folder. Choose the folder that holds Fallout4.exe and the whole "Data" folder. If you downloaded the parts of an older version one by one, copy them together into one folder first.' }
     $path = Get-Record $Game; $was = Read-Record $path; $mine = @(Get-ChildItem -LiteralPath $files -File | ForEach-Object Name | Where-Object { $_ -ne $loader })
+    if ([Environment]::OSVersion.Version.Build -lt 20348 -and (Test-Path -LiteralPath (Join-Path $files $core)) -and ($was.ContainsKey($core) -or -not (Test-Path -LiteralPath (Join-Path $Game $core)))) { $mine += $core }   # Windows 10: FSR 4 needs a newer Direct3D 12 than Windows has (rhi\loader\runtime12.inl); one that is there already stays
     if ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $Game 'Fallout4.exe'))).Contains('f4rhi.dll')) { throw 'Fallout4.exe here is one you built yourself for an earlier version of the renderer. Put the original Fallout4.exe back and delete f4rhi.dll, then try again.' }
     foreach ($n in $mine + $shaders + $plan) { $at = Join-Path $Game $n
         if ((Test-Path -LiteralPath $at) -and -not $was.ContainsKey($n) -and $n -eq 'f4rhi.dll') { throw 'f4rhi.dll is here already and this setup did not put it there. Delete it (and keep your f4rhi.ini, if you want your settings), then try again.' } }
@@ -81,6 +82,7 @@ function Install-All {
     $back = Join-Path $work 'back'; New-Item -ItemType Directory $back | Out-Null; $done = @(); $moved = $false
     try {
         Invoke-Shaders $work $v; Invoke-Plan $work; Tell 95 'Copying the files'; Test-Folder $Game; $now = @{}; $made = @($shaders) + @($plan | Where-Object { Test-Path -LiteralPath "$work\$_" })
+        if ($core -in $mine) { foreach ($d in $Game, $back) { New-Item -ItemType Directory -Force (Split-Path -Parent (Join-Path $d $core)) | Out-Null } }
         # the loader comes last: without it the game is the one it was
         foreach ($n in $mine + $made + $loader) {
             $from = if ($n -in $made) { "$work\$n" } else { Join-Path $files $n }; $at = Join-Path $Game $n; $hash = Get-Hash $from
@@ -98,10 +100,12 @@ function Install-All {
         $why = $_
         foreach ($n in $done) { $at = Join-Path $Game $n; $old = Join-Path $back $n; if (Test-Path -LiteralPath $old) { Copy-Item -LiteralPath $old $at -Force } elseif (Test-Path -LiteralPath $at) { Remove-Item -LiteralPath $at -Force } }
         if ($moved) { Move-Item -LiteralPath (Join-Path $Game $other) (Join-Path $Game $loader) -Force }
+        Remove-Empty (Join-Path $Game $core)
         throw $why
     } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     Tell 100 ('Installed. Start the game as you always do. ' + $(if ($plan -in $made) { 'The first start shows a bar for up to a minute while your graphics card prepares.' } else { 'The first minutes can stutter while your graphics card prepares.' }) + ' In the game, F10 opens the options.')
 }
+function Remove-Empty([string]$File) { $d = Split-Path -Parent $File; if ((Test-Path -LiteralPath $d) -and -not (Get-ChildItem -LiteralPath $d -Force)) { Remove-Item -LiteralPath $d -Force } }   # the folder of a file that is gone, if nothing else is in it
 function Remove-All {
     Tell 5 'Checking the files'; Test-Folder $Game; $path = Get-Record $Game; $was = Read-Record $path
     if (-not $was.Count) { throw 'This setup has not installed anything in this folder.' }
@@ -110,7 +114,7 @@ function Remove-All {
     if ($was.ContainsKey($other) -and (Test-Path -LiteralPath (Join-Path $Game $other)) -and -not (Test-Path -LiteralPath (Join-Path $Game $loader))) { Move-Item -LiteralPath (Join-Path $Game $other) (Join-Path $Game $loader) }
     $own = foreach ($c in 'f4rhi_pipelines.bin', 'f4rhi_pipelines.bin.dxil', 'f4rhi_pipelines.bin.dxil.rt') { foreach ($e in '', '.plan', '.plan.idx', '.plan.miss', '.plan.now') { "$c$e" } }
     foreach ($n in @($own) + 'f4rhi_jobs.bin' + 'f4rhi.log') { $at = Join-Path $Game $n; if (Test-Path -LiteralPath $at) { Remove-Item -LiteralPath $at -Force } }   # what the renderer wrote for itself
-    Remove-Item -LiteralPath $path
+    Remove-Item -LiteralPath $path; Remove-Empty (Join-Path $Game $core)
     Tell 100 ('Removed. The game is as it was. Your settings (f4rhi.ini) are kept.' + $(if ($kept) { " Not deleted, because changed since: $($kept -join ', ')." }))
 }
 

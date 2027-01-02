@@ -13,7 +13,7 @@
 //   counts standard errors of the neighbourhood's mean instead, against the history's own mean there (see below).
 //   t_d the blocks of "change", if somebody keeps them.
 //   With p_d bit 5 (32, indirect light and lamps) small scattered things are told apart ("scatter", below) and u_2's alpha is negative there.
-//   With p_d bit 6 (64, indirect light) t_a comes from spots_take and its alpha is the sample's brightness as traced.
+//   With p_d bit 6 (64, indirect light) t_a comes from spots_take and its alpha is the sample's brightness as traced; the moments are then those of the 25 pixels around.
 //   With p_d bit 4 (16) the signal is t_a's alpha (the local lights' specular share, rt_lights.hlsl). (Bit 2 is the à-trous step's "skip flat"; bit 3 is read by Passes::Dispatch alone.)
 // atrous: t_a input (rgb, a = variance), u_0 output likewise. p_b step in pixels (1, 2, 4, ...), p_c (float) how many
 //   standard deviations of luma difference a neighbour may have. A negative variance (p_d bit 5): the pixel is scatter; the sign is passed on.
@@ -42,7 +42,8 @@ void Temporal(const int2 px, const uint thread, const bool shared_)
     if (geo.w <= 0) { u_0[px] = float4(raw, 0); u_1[px] = 0; u_2[px] = float4(raw, 0); return; }
 
     // this frame's neighbourhood: mean and spread, of the colour (for the clamp) and of the luma (variance while the history is short)
-    float3 m1 = 0, m2 = 0; float n = 0, alike = 0;   // alike: at the pixel's distance and facing the same way (the pixel itself counts)
+    // l1, l2: the same of the brightness before the white spots were shared out (p_d bit 6)
+    const bool before = (p_d & 64) != 0; float3 m1 = 0, m2 = 0; float n = 0, alike = 0, l1 = 0, l2 = 0;   // alike: at the pixel's distance and facing the same way (the pixel itself counts)
     if (shared_) {
         const uint at = (thread / 8 + 2) * 12 + thread % 8 + 2;
         for (int y = -2; y <= 2; ++y) for (int x = -2; x <= 2; ++x) { const float4 v = s_near[at + y * 12 + x]; if (v.a > 0) { m1 += v.rgb; m2 += v.rgb * v.rgb; n += 1; } }
@@ -50,10 +51,10 @@ void Temporal(const int2 px, const uint thread, const bool shared_)
         int2 q = px + int2(x, y); if (any(q < 0) || any(q >= size)) continue;
         float4 gq = t_geo.Load(int3(q, 0)); if (gq.w <= 0) continue;
         if (abs(gq.w - geo.w) < 0.06 * geo.w && dot(gq.xyz, geo.xyz) > 0.85) alike += 1;
-        float3 c = Signal(q); m1 += c; m2 += c * c; n += 1;
+        const float4 v = t_a.Load(int3(q, 0)); const float3 c = (p_d & 16) ? v.aaa : v.rgb; m1 += c; m2 += c * c; n += 1; l1 += v.a; l2 += v.a * v.a;
     }
     const bool scatter = (p_d & 32) && alike < 0.5 * n;   // (beside a straight edge it is 15 of 25)
-    m1 /= n; m2 /= n; float3 sd = sqrt(max(0, m2 - m1 * m1));
+    m1 /= n; m2 /= n; float3 sd = sqrt(max(0, m2 - m1 * m1)); l1 /= n; l2 /= n;
 
     // where this surface was last frame
     // The motion vector is the surface point's previous position minus its present one, both without the projection's
@@ -108,7 +109,9 @@ void Temporal(const int2 px, const uint thread, const bool shared_)
         }
     }
     float len = 0; const float lum = (p_d & 64) ? t_a.Load(int3(px, 0)).a : Luma(raw); float2 seen = 0;   // seen: what this frame's ray brought more than the history has, and what that has
-    float3 color = raw; float2 moments = float2(lum, lum * lum);
+    // With the white spots shared out a pixel's light is that of the 25 around it, and so is what is known of its noise: from its own rays alone most pixels of a dark room
+    // had none (they never found the light), and the rounds of the filter stopped at them.
+    float3 color = raw; float2 moments = before ? float2(l1, l2) : float2(lum, lum * lum);
     if (w > 0.01) {
         hist /= w; mom /= w; len = hist.a; seen = float2(lum - Luma(hist.rgb), Luma(hist.rgb));
         // (history found a pixel away while the picture moves is a neighbour's, uncovered ground more often than not: it counts for a few frames, enough to start from, not for a settled one)
@@ -128,7 +131,10 @@ void Temporal(const int2 px, const uint thread, const bool shared_)
             }
             if (hn > 12 && n > 12) {
                 hm /= hn; hv /= hn;
-                float3 delta = m1 - hm, slack = 0.03 * (m1 + hm) + 0.002, band = k * sd / sqrt(n) + slack;
+                // (Once the white spots are shared out the 25 samples are no longer 25: one bright ray stands in all of them, the same everywhere, which looked like light that
+                // had come on for certain. Dark rooms were covered with squares and dots that way, and 2 to 4 % too bright: issue 37, until 2.0.0. So the samples as traced are asked.)
+                float3 now = m1, dev = sd; if (before) { const float3 tint = m1 / max(Luma(m1), 1e-5); now = l1 * tint; dev = sqrt(max(0, l2 - l1 * l1)) * tint; }
+                float3 delta = now - hm, slack = 0.03 * (now + hm) + 0.002, band = k * dev / sqrt(n) + slack;
                 float3 excess = sign(delta) * max(abs(delta) - band, 0);
                 // 25 rays that all miss the few bright spots have no spread and look like a light that went out, and nothing ever makes up for what is taken away
                 // then: until 29 Dec 2026 that cost a seventh of the bounced light on open ground and half of it under trees. So a change has to be seen by more
@@ -137,10 +143,12 @@ void Temporal(const int2 px, const uint thread, const bool shared_)
                 float3 s = 0; const int2 b0 = px / CHANGE, last = (size + CHANGE - 1) / CHANGE - 1;
                 for (int j2 = 0; j2 < 9; ++j2) { const int2 q = b0 + int2(j2 % 3, j2 / 3) - 1; if (all(q >= 0) && all(q <= last)) s += t_d.Load(int3(q, 0)).xyz; }
                 if (s.y > 0) {   // (nothing there yet, or nobody keeps it: every excess counts)
-                    const float3 spread = max(sd, sqrt(max(0, hv.y - hv.x * hv.x)) * hm / max(Luma(hm), 1e-4));
+                    const float3 spread = max(dev, sqrt(max(0, hv.y - hv.x * hv.x)) * hm / max(Luma(hm), 1e-4));
                     if (!any(abs(delta) > k * spread / sqrt(n) + slack))
                         excess = abs(s.x) > 3 * sqrt(s.z * (CHANGE_NEW / (2 - CHANGE_NEW)) / (CHANGE * CHANGE)) + 0.04 * s.y ? (s.x < 0 ? min(excess, 0) : max(excess, 0)) : 0;
                 }
+                // light that comes on is seldom certain from 25 single rays; where the blocks around are certain of a change, new frames count for a fifth until the history has caught up
+                if (before && s.y > 0 && abs(s.x) > 4 * sqrt(s.z * (CHANGE_NEW / (2 - CHANGE_NEW)) / (CHANGE * CHANGE)) + 0.05 * s.y) len = min(len, 4);
                 if (any(excess != 0)) { float3 z3 = abs(delta) / band; float z = max(z3.x, max(z3.y, z3.z)); len = min(len, max(2, len / (z * z))); hist.rgb = max(hist.rgb + excess, 0); mom = float2(Luma(hist.rgb), Luma(hist.rgb) * Luma(hist.rgb) + max(0, mom.y - mom.x * mom.x)); }
             }
         } else if (k > 0) { float3 slack = k * sd + 0.05 * (m1 + 0.2);   // (the slack: 25 one-ray samples at the faint end of a penumbra can all read "lit")

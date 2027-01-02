@@ -1,6 +1,6 @@
 # f4rhi 2.0: release notes
 
-2.0.0: January 2027. What the project is and how to build it: [`README.md`](../../README.md). The notes before this one: [1.4](RELEASE_NOTES_1.4.md), with every row of the
+2.0.1 and 2.0.0: January 2027. What the project is and how to build it: [`README.md`](../../README.md). The notes before this one: [1.4](RELEASE_NOTES_1.4.md), with every row of the
 options window. [`CHANGES.md`](../port/CHANGES.md) describes every change in detail.
 
 **You don't have to downgrade Fallout 4 any more.** 2.0.0 runs in version 1.11.240, as Steam installs it today. It runs in version 1.10.163 as well, with the same download. It has
@@ -8,6 +8,19 @@ everything 1.4.5 has.
 
 It was played and measured on one PC (RTX 5090, Ryzen 7 9800X3D, Windows 11). If something is wrong on yours, please open an
 [issue](https://github.com/theSchizz92/Fallout4-RT/issues) and attach `f4rhi.log`.
+
+## 2.0.1: fixes
+
+Everybody who has 2.0.0 should update. Run `Install.cmd` again over the old version; settings and saves stay.
+
+| Issue | Result | Applies to | Confidence |
+|---|---|---|---|
+| The game closed when the options window was opened at the main menu ([issue 48](https://github.com/theSchizz92/Fallout4-RT/issues/48)) | It opens | 1.11.240 | **High.** Happened every time before, gone in every test since |
+| DLSS, FSR and XeSS did nothing when anti-aliasing was off or FXAA in the game's settings: the picture was drawn small and only stretched ([issue 49](https://github.com/theSchizz92/Fallout4-RT/issues/49)) | The chosen upscaler runs whatever the game's setting says. The setting itself is not changed | Both | **High.** Reproduced and fixed, in both versions |
+| FSR 4 was not offered on Windows 10, only FSR 3.1 (issue 49) | On Windows 10 the setup adds the newer Direct3D 12 runtime from Microsoft that FSR 4 needs. It is used with AMD cards only; deleting the folder `D3D12` in the game folder switches it off. The first start after the update prepares the shaders again | Both, Windows 10 with an AMD card | **Medium.** The new part works on our PC, but that is Windows 11. Please tell us if FSR 4 runs on yours |
+| Squares and dots on dark walls with FSR or XeSS, or DLSS without Ray Reconstruction ([issue 37](https://github.com/theSchizz92/Fallout4-RT/issues/37)) | Gone. The noise left in the indirect light is 17 to 31 % lower. 0.06 ms a frame more at 3840 x 2160 (RTX 5090, full resolution) | Both | **High.** Reproduced and fixed at the same place |
+| Black speckles over the whole picture with "Sharpening" on, under Linux ([issue 46](https://github.com/theSchizz92/Fallout4-RT/issues/46)) | The shaders come ready-made now, so Proton no longer compiles them itself. Nothing changes on Windows | Both | **Medium.** Not tested on Linux |
+| A game that stops showing new pictures left no trace in `f4rhi.log` ([issue 47](https://github.com/theSchizz92/Fallout4-RT/issues/47)) | After 10 seconds the log says what the game was waiting for. This does not cure the stop; it lets us find the cause | Both | The report itself: **high** |
 
 ## New in 2.0
 
@@ -58,7 +71,7 @@ Stuttering Fix, Sprint Speed Controller, Motion Vector Fixes, True First Person.
 
 ## Install
 
-1. Download `Fallout4-RT-2.0.0.zip` from the [releases page](https://github.com/theSchizz92/Fallout4-RT/releases/tag/v2.0.0) and unpack it.
+1. Download `Fallout4-RT-2.0.1.zip` from the [releases page](https://github.com/theSchizz92/Fallout4-RT/releases/tag/v2.0.1) and unpack it.
 2. Close Fallout 4 and double-click `Install.cmd`.
 3. Check the game folder and click "Install". It takes one to two minutes.
 4. Start the game like usual. The first start shows a bar for up to a minute. **F10** opens the options.
@@ -81,5 +94,6 @@ Stuttering Fix, Sprint Speed Controller, Motion Vector Fixes, True First Person.
 
 | Version | Date | What |
 |---|---|---|
+| 2.0.1 | January 2027 | Options window at the main menu, upscalers with any anti-aliasing setting, FSR 4 on Windows 10, clean dark walls without Ray Reconstruction |
 | 2.0.0 | January 2027 | Runs in Fallout 4 1.11.240 and 1.10.163; fog, reflections and heat in their place in every upscaler mode; HDR brightness |
 | 1.4.5 | 1 January 2027 | See the [notes of 1.4](RELEASE_NOTES_1.4.md) |

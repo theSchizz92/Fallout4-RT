@@ -290,6 +290,18 @@ Measured at 3840x2160, DLSS Quality, Ray Reconstruction, without frame generatio
 
 ---
 
+**2.0.1** (January 2027): fixes to 2.0.0.
+
+- The shaders of the sharpening and its neighbours (`dlss\dlss_hdr.inl`) are compiled with the build instead of at the game's start. Wine and Proton bring a compiler of their own, and a player on Linux had
+  black speckles all over the picture with sharpening on (issue 46). On Windows nothing changes. Not tested on Linux.
+- `hitch\standstill.inl` (`F4RHI_STANDSTILL`, on): when no new picture comes for 10 seconds, the log says where the game's threads stand, as module and offset, and how far the card is. At most three
+  times a run. Before, the log of a game that hangs ended without a word (issue 47).
+- Our own filter for the indirect light (FSR, XeSS, or DLSS without Ray Reconstruction): squares and dots on dark walls are gone (issue 37, `rt\rt_denoise.hlsl`). Rare bright rays are shared out over
+  25 pixels first; the test "has the light changed here?" then saw the same ray in all 25 and took it for light that had certainly come on. It asks the rays as they were traced now, as does the noise
+  estimate; where the blocks of 24 x 24 pixels are certain of a change the history is caught up with in some 16 frames; and the filter has a fifth round. Against a reference picture (`rt_test -young`),
+  two dark rooms: error once settled 0.074 and 0.065, now 0.054 and 0.050; after 8 frames 0.140 and 0.128, now 0.096 and 0.088; brightness 1.02 of the reference, now 0.98. Cost: 0.06 ms at
+  3840x2160 drawn in full on an RTX 5090, about a third of that at FSR Quality. Nothing changes with Ray Reconstruction, which does not use this filter.
+
 ## 2. Architecture
 
 ### 2.1 Two binaries and a C boundary
@@ -2422,6 +2434,7 @@ Defaults are given as full profile / lite profile where they differ.
 | `F4RHI_UMBRA_STATS` | 0 | Times the visibility query |
 | `F4RHI_LOADPROF` | 0 | Load profiler |
 | `F4RHI_PROFILE`, `F4RHI_PROFILE_BUCKETS`, `F4RHI_STACKS` | 0 | Sampling profiler |
+| `F4RHI_STANDSTILL` | 1 | Report in the log when no new picture comes for 10 seconds |
 | `F4RHI_GPUPROF`, `F4RHI_GPUPROF_FRAMES`, `F4RHI_GPUTIME` | 0, 600, on | GPU pass timing |
 | `F4RHI_GEOSTATS`, `F4RHI_LODCENSUS`, `F4RHI_LIGHTCENSUS`, `F4RHI_DUMP` | 0 | Census and dump logs |
 | `F4RHI_LISTWAIT` | 0 | Restores the GPU wait before each command list |
@@ -2561,3 +2574,10 @@ Windows with a GPU that supports DXR 1.1 inline ray tracing; for DLSS, Ray Recon
 card. All testing was on an RTX 5090 at 3840 x 2160; video memory in play was 9.8 to 12.4 GB there, and
 the module keeps it under 16 GB on any card. At 1920 x 1080 it was 6.6 to 8.7 GB (`system_requirements.md`); smaller cards were not tested. Script extenders and address-based plug-ins are assumed not to work
 with a rebuilt executable (**G5**).
+- Opening the options window at the main menu ended the game in 1.11.240 (issue 48). Three helpers it shares with the classic mode (`classic\gamemenu.inl`) called places of 1.10.163 without `RVA(...)`. All are
+  translated now, and `build.ps1` stops when a file used in both versions holds such a bare address.
+- No upscaler ran when the game's own anti-aliasing was off or FXAA (issue 49; `sAntiAliasing` in `Fallout4Prefs.ini`). The game then leaves out the step our upscaler works in, so the world was drawn small and
+  only stretched. While an upscaler is on, the temporal anti-aliasing counts as chosen and FXAA is off (`dlss\menu_scale.inl`, `menuaa::Chosen`), in memory only. Both go back when upscaling is switched off.
+- FSR 4 on Windows 10 (issue 49). It needs Shader Model 6.6, Windows 10 stops at 6.5, and AMD's library then offers FSR 3.1 at most. On Windows 10 the setup now puts Microsoft's newer Direct3D 12 runtime beside
+  the game (`D3D12\D3D12Core.dll`, Agility SDK 1.621), and the loader has Windows use it when an AMD card and no NVIDIA card is there (`loader\runtime12.inl`, test in `loader\test`). If no device can be made
+  with it, Windows' own is used as before. `F4RHI_AGILITY=0`: never. The log names the runtime and its shader model. Not tested on Windows 10.

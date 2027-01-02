@@ -4160,6 +4160,7 @@ static void StartStacks(int every)
 }
 extern "C++" {
 #include "hitch/job_log.inl"        // F4RHI_GAME_JOBLOG: the game's frame jobs timed
+#include "hitch/standstill.inl"     // F4RHI_STANDSTILL: a report in the log when the game stands still
 }
 #include "loadprof.h"   // F4RHI_LOADPROF (where a load's time goes) and F4RHI_LOAD (load-time switches)
 
@@ -4171,7 +4172,7 @@ namespace fovopt { static void Tick(); }      // F4RHI_FOV_FIRST, F4RHI_FOV_THIR
 namespace bumps { static void Tick(); } namespace doorstep { static void Tick(); }   // F4RHI_SPRINTCAM: camera/bumps.inl; F4RHI_DOORSTEP: camera/doorstep.inl
 namespace stuck { static void Tick(); } namespace tpose { static void Tick(); } namespace walk { static void Tick(); } namespace menuaa { static void Tick(); } namespace reload { static void Tick(); } namespace landed { static void Tick(); } namespace twice { static void Tick(); }   // faults of the original game: gamefix/
 namespace fargrass { static void Tick(); }   // F4RHI_GRASS_FAR: grass/far_grass.inl
-extern "C++" { namespace campath { static void Tick(); static void Counter(const game::RendererData* rd); static bool WalkTo(const char* s); static bool Holding(); } namespace optwin { static void Frame(const game::RendererData* rd); static void FrameStart(); static bool Console(const char* c); } }   // F4RHI_PATH, F4RHI_COUNTER: camera/path.inl; options/options_window.inl
+extern "C++" { namespace campath { static void Tick(); static void Counter(const game::RendererData* rd); static bool WalkTo(const char* s); static bool Holding(); } namespace optwin { static void Frame(const game::RendererData* rd); static void FrameStart(); static bool Console(const char* c); static void TestKey(int device, int code); } }   // F4RHI_PATH, F4RHI_COUNTER: camera/path.inl; options/options_window.inl
 static void MvTick(); static void TexDetailTick(); static void TexRangeTick(); static void VramTick();   // F4RHI_TEX_RANGE and F4RHI_VRAM_MB, further down
 extern "C++" { namespace meter { static bool Console(const char* c); } namespace roomthings { static bool Ready(int* things); } namespace cutobj { static void Frame(); } namespace byobjects { static void Frame(); static bool LogConsole(const char* c); static bool LogStopped(); static bool LogHolds(); } namespace persons { static void Frame(); static bool Console(const char* c); } namespace parts { static bool Console(const char* c); static void Begin(); static void End(const char* name, size_t frames); } } namespace objcut { static void Asked(double* ms, unsigned long long* frames); } namespace cutaway { static void Frame(void* rendererData, void* renderTargetManager); }   // F4RHI_CUT_TEST and the classic mode: classic/cutaway.inl
 #include "cull/f4cull_glue.inl"   // F4RHI_CullBatch, F4RHI_CullEnd, F4RHI_CullMark; CullFrame, CullKeepApply
@@ -4196,7 +4197,7 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
 {
     joblog::FrameMark jobFrame; hitchrep::Frame(); hitch::Scope hsFrame(hitch::kDllOther);   // hitch: the frame's line, then this function's own time
     scenejobs::FeedArm(); loadhold::Frame(); gameload::Frame(); FogTick(); ColourTick(); metal::Tick(); VramTick(); TexDetailTick(); MvTick(); TexRangeTick(); fargrass::Tick(); fovopt::Tick(); bumps::Tick(); doorstep::Tick(); stuck::Tick(); tpose::Tick(); walk::Tick(); menuaa::Tick(); reload::Tick(); landed::Tick(); twice::Tick(); campath::Tick(); if (!GameNew()) classic::Frame();   // hitch
-    { static bool profAsked = false; if (!profAsked && OnMainThread()) { profAsked = true; if (EnvIs("F4RHI_PROFILE", "1")) prof::Start(); } }
+    { static bool profAsked = false; if (!profAsked && OnMainThread()) { profAsked = true; standstill::Start(); if (EnvIs("F4RHI_PROFILE", "1")) prof::Start(); } }
     { static bool stacksAsked = false; if (!stacksAsked) { stacksAsked = true; char t[16]; if (GetEnvironmentVariableA("F4RHI_STACKS", t, sizeof t) && atoi(t) > 0) prof::StartStacks(atoi(t)); } }
     static int on = 0; static bool wasDown = false, said = false, envRead = false;
     ++g_presentIndex; loadprof::OnFrame(g.mode == 3);
@@ -4317,7 +4318,7 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
         if (state < 3 && OnMainThread()) {
             char* exe = reinterpret_cast<char*>(GetModuleHandleA(nullptr)); double now = NowMs(), dt = now - last; last = now;
             bool loaded = *reinterpret_cast<void**>(exe + RVA(0x5adb420)) && *reinterpret_cast<bool*>(exe + RVA(0x5aa425d));
-            auto run = [exe](char* list) { int n = 0; for (char* c = list; c && *c; ) { char* bar = strchr(c, '|'); if (bar) *bar = 0; if (*c) { reinterpret_cast<void (*)(const char*)>(exe + RVA(0x125b4a0))(c); ++n; } c = bar ? bar + 1 : nullptr; } return n; };
+            auto run = [exe](char* list) { int n = 0; for (char* c = list; c && *c; ) { char* bar = strchr(c, '|'); if (bar) *bar = 0; if (*c) { int kd = 0, kc = 0; if (!strncmp(c, "options ", 8)) optwin::Console(c + 8); else if (sscanf_s(c, "key %d %x", &kd, &kc) == 2) optwin::TestKey(kd, kc); else if (!strncmp(c, "shot ", 5)) strncpy_s(g_shotName, c + 5, _TRUNCATE); else reinterpret_cast<void (*)(const char*)>(exe + RVA(0x125b4a0))(c); ++n; } c = bar ? bar + 1 : nullptr; } return n; };
             if (loaded && !loadedAt) loadedAt = now;
             {   // F4RHI_MENUSHOTS=1 (test): two pictures of the main menu, with F4RHI_LOADSCALE off (3 s after game data is loaded) and on (6.5 s after); needs any F4RHI_CONSOLE_MENU
                 static const bool shots = EnvIs("F4RHI_MENUSHOTS", "1"); static int at2 = 0; const double t = loadedAt ? now - loadedAt : 0;
@@ -4331,7 +4332,8 @@ __declspec(dllexport) void __stdcall F4RHI_Frame(void* rendererData, void* rende
                 static const bool first = EnvIs("F4RHI_FIRSTSHOTS", "1"); static int at3 = 0; const double t = first && g_worldInViewMs ? now - g_worldInViewMs : 0;
                 if (t > (at3 ? 5000 : 1000) && at3 < 2) { char c[24]; sprintf_s(c, "classic objgone %d", at3 ? 5 : 1); run(c); strcpy_s(g_shotName, at3 ? "quick_first_5" : "quick_first_1"); ++at3; }
             }
-            if (state == 1 && loaded && now - loadedAt > 8000) { int n = run(menu); menuAt = now; state = text[0] ? 2 : 3; Log("console: ran %d command(s) from F4RHI_CONSOLE_MENU; the list for the world has %zu characters", n, strlen(text)); }
+            static char* left = menu; static double till = 0; static int ranAll = 0;   // "wait N" between them: N seconds; "key DEVICE CODE": a key of the menu's (options/options_window.inl)
+            if (state == 1 && loaded && now - loadedAt > 8000 && now >= till) { bool held = false; while (left && *left && !held) { char* bar = strchr(left, '|'); if (bar) *bar = 0; char* const c = left; left = bar ? bar + 1 : nullptr; if (!strncmp(c, "wait ", 5)) { till = now + atof(c + 5) * 1000; held = true; } else ranAll += run(c); } if (!held) { const int n = ranAll; menuAt = now; state = text[0] ? 2 : 3; Log("console: ran %d command(s) from F4RHI_CONSOLE_MENU; the list for the world has %zu characters", n, strlen(text)); } }
             else if (state == 2 && loaded) {
                 unsigned char v = dt > 8.0; slow += v - ring[at]; ring[at] = v; at = (at + 1) % 300;
                 // F4RHI_CONSOLE_AFTER=N (test): start N seconds after the menu commands whatever the frame times are (outside native mode a fast card stays under 8 ms in the world)
@@ -7951,6 +7953,10 @@ __declspec(dllexport) HRESULT __stdcall F4RHI_CreateDeviceAndSwapChain(IDXGIAdap
             FAILED(hrn = g.device12->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g.fence12)))) { Log("native mode: objects for the Direct3D 12 passes -> 0x%08lx", hrn); return hrn; }
         g.list->Close();
         { D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5 = {}; if (SUCCEEDED(g.device12->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof o5))) Log("raytracing tier: %d (11 = DXR 1.1, inline ray tracing)", (int)o5.RaytracingTier); } Log("mode: native Direct3D 12 (the game's Direct3D 11 calls carried out by rhi/native)");
+        {   // Which Direct3D 12 runtime this is (rhi/loader/runtime12.inl): FSR 4 is offered from Shader Model 6.6 on
+            char core[MAX_PATH] = "?", said[160] = ""; if (const HMODULE m = GetModuleHandleA("D3D12Core.dll")) GetModuleFileNameA(m, core, sizeof core); GetEnvironmentVariableA("F4RHI_RUNTIME_SAID", said, sizeof said);
+            D3D12_FEATURE_DATA_SHADER_MODEL sm = { D3D_SHADER_MODEL_6_6 }; if (FAILED(g.device12->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm))) sm.HighestShaderModel = D3D_SHADER_MODEL_6_5;
+            Log("Direct3D 12 runtime: %s, shader model %d.%d%s%s%s", core, sm.HighestShaderModel >> 4, sm.HighestShaderModel & 15, sm.HighestShaderModel < 0x66 ? " (FSR 4 needs 6.6)" : " or newer", said[0] ? "; loader: " : "", said); }
         if (desc && (!EnvIs("F4RHI_DLSS", "0") || FgAsked())) { UpscalerStart(*device, desc->BufferDesc.Width, desc->BufferDesc.Height); DlssMipBias(); }   // NGX on the Direct3D 12 device (frame generation needs it too; Super Resolution stays off with F4RHI_DLSS=0)
         cards::Ask(nullptr);
         g_hdrChain = *swapChain; HdrOutAfter(*swapChain, *device); HdrOutPlain(*device);   // F4RHI_HDR: before frame generation reads the swap chain's format

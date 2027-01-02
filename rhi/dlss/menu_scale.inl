@@ -329,8 +329,29 @@ static bool Active(const char* effect)
     if (g_presentIndex > saidAt + 2 && runs++ < 20) Log("menu anti-aliasing: a workbench or the pause menu is open (the game leaves its anti-aliasing out, count %d): the upscaler goes on, opening %ld (F4RHI_MENUAA)", *State(RVA(0x6541f9c)), runs);
     saidAt = g_presentIndex; return true;
 }
+// A player whose Fallout4Prefs.ini says sAntiAliasing=FXAA or nothing. The game turns that text into one number at the start
+// (0x6541f98: 1 temporal, else 0; the console's `taa on` writes the same one), and with 0 effect 18 is left out, the camera's
+// offsets stay zero and F4RHI_DlssGame is never called: the world was drawn at the render size and only stretched, with every
+// maker's upscaler, and nothing said so. An upscaler is that player's choice of anti-aliasing, so while one is on the number is 1
+// and FXAA, which would soften its picture, is off; both go back when upscaling is switched off. In memory only: the file stays.
+// Not while the game holds a picture (0x5aa467c): it keeps the number aside then and sets its own 0.
+static bool changed = false, fxaaWas = false; static int stateWas = 0;
+static char* Fxaa(char* e)   // effect 17, found only when effect 18 beside it is the temporal one
+{
+    __try { char* const m = *reinterpret_cast<char**>(e + RVA(0x67220e8)); char* const list = m ? *reinterpret_cast<char**>(m + 0x18) : nullptr; char* const t = list ? *reinterpret_cast<char**>(list + 0x90) : nullptr;
+        if (!t) return nullptr; const char* const v = *reinterpret_cast<char**>(t); const ptrdiff_t off = e + RVA(0x3098bc8) - v; return off >= 0 && off < 0x100 ? *reinterpret_cast<char**>(list + 0x88) : nullptr; } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
+static void Chosen()
+{
+    if (!GameKnown()) return; char* const e = reinterpret_cast<char*>(GetModuleHandleA(nullptr)); int* const state = reinterpret_cast<int*>(e + RVA(0x6541f98)); if (e[RVA(0x5aa467c)]) return;
+    const bool up = g.mode == 3 && g_dlssOn && g_dlss; static int said = 0;
+    if (up && *state != 1) { char* const f = Fxaa(e); if (!changed) { stateWas = *state; fxaaWas = f && f[8]; } changed = true; *state = 1; if (f) f[8] = 0;
+        if (said++ < 10) Log("anti-aliasing: the game's own is set to %s; an upscaler works in the place of the temporal one, so that counts as chosen while upscaling is on (in memory only)", fxaaWas ? "FXAA" : "off"); }
+    else if (!up && changed) { changed = false; *state = stateWas; if (char* const f = Fxaa(e)) f[8] = fxaaWas; if (said++ < 10) Log("anti-aliasing: upscaling is off: the game's own is %s again, as set", fxaaWas ? "FXAA" : "off"); }
+}
 static void Tick()
 {
+    if (OnMainThread()) Chosen();
     static UINT n = 0; static bool asked = false; if (n++ % 30 || !OnMainThread()) return; on = EnvIs("F4RHI_MENUAA", "1");
     if (!on || asked) return; asked = true; char* const e = reinterpret_cast<char*>(GetModuleHandleA(nullptr));
     __try { void** const s = reinterpret_cast<void**>(e + RVA(0x3098bc8)); DWORD old; if (*s == e + RVA(0x2874910) && VirtualProtect(s, 8, PAGE_READWRITE, &old)) { was = reinterpret_cast<Fn>(*s); MemoryBarrier(); *s = (void*)Active; VirtualProtect(s, 8, old, &old); } } __except (EXCEPTION_EXECUTE_HANDLER) {}

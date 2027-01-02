@@ -18,6 +18,7 @@ static int YoungTests(const std::string& out)
     struct Room { const char* name; std::vector<rtp::Light> lights; UINT flags; } rooms[] = {
         { "a lamp behind a door ajar", { closet }, 0 }, { "daylight through a door", {}, rtp::FLAG_SUN | rtp::FLAG_BACKSUN }, { "a lit room", { lamp, closet }, 0 } };
     if (const char* e = getenv("GI_YOUNG")) passes.settings.giYoung = (UINT)atoi(e); if (const char* e = getenv("GI_YOUNG_GAIN")) passes.settings.giYoungGain = (UINT)atoi(e);
+    if (const char* e = getenv("GI_ATROUS")) passes.settings.giAtrous = (UINT)atoi(e); if (const char* e = getenv("RT_GISPOTS")) passes.settings.giSpots = (float)atof(e);
     const UINT was = passes.settings.giYoung; const int at[7] = { 1, 2, 3, 5, 8, 16, 48 }; int nr = 0;
     for (const Room& room : rooms) {
         Opt o; o.scene = 1; o.flags = room.flags; o.lights = (UINT)room.lights.size(); if (!room.lights.empty()) SetLights(room.lights, centre); else SetLights({ lamp }, centre);
@@ -27,6 +28,18 @@ static int YoungTests(const std::string& out)
             for (int i = 1, k = 0; i <= 48; ++i) { RFrame(in, in, o, false); if (i != at[k]) continue; const Img got = RHalf(false); e[m][k] = RelError(got, ref); g[m][k] = Grain(got, ref); ++k;
                 if (i <= 5) { char n[160]; snprintf(n, sizeof n, "young%d_%d_frame%d.png", nr, m, i); SavePng(out + n, got, 1, (float)(0.25 / (std::max)(1e-4, (double)Lum(ref.at(ref.w / 2, ref.h / 2))))); } } }
         for (int m = 0; m < 2; ++m) { printf("    still, %-14s error after 1, 2, 3, 5, 8, 16, 48 frames:", m ? "with giYoung" : "without"); for (double v : e[m]) printf(" %.4f", v); printf("   grain:"); for (double v : g[m]) printf(" %.4f", v); printf("\n"); }
+        {   // settled: how bright, and how far off; the light goes out and comes back
+            auto mean = [](const Img& a) { double s = 0; for (int y = 0; y < a.h; ++y) for (int x = 0; x < a.w; ++x) s += Lum(a.at(x, y)); return s / (a.w * a.h); };
+            passes.ResetHistory(); frameIndex = 5000; for (int i = 0; i < 200; ++i) RFrame(in, in, o, false);
+            double b = 0, er = 0, gr = 0; Img got; for (int i = 0; i < 8; ++i) { for (int k = 0; k < 12; ++k) RFrame(in, in, o, false); got = RHalf(false); b += mean(got) / mean(ref) / 8; er += RelError(got, ref) / 8; gr += Grain(got, ref) / 8; }
+            { char n[160]; snprintf(n, sizeof n, "young%d_settled.png", nr); SavePng(out + n, got, 1, (float)(0.25 / (std::max)(1e-4, (double)Lum(ref.at(ref.w / 2, ref.h / 2))))); snprintf(n, sizeof n, "young%d_ref.png", nr); SavePng(out + n, ref, 1, (float)(0.25 / (std::max)(1e-4, (double)Lum(ref.at(ref.w / 2, ref.h / 2))))); }
+            printf("    settled: %.3f of the reference's light, error %.4f, grain %.4f\n", b, er, gr);
+            Expect(b > 0.95 && b < 1.01 && er < 0.06, "%s: settled, neither brighter nor blotchy (%.3f of the reference's light, error %.4f; until 2.0.0 1.02 and 0.07 in the dark rooms)", room.name, b, er);
+            Opt d = o; d.flags = 0; d.lights = 1; const rtp::Light none = PointLight(kLamp, 1, 0, 0, 0); printf("    out after 1, 2, 4, 8, 16, 32, 64 frames:"); SetLights({ none }, centre);
+            for (int i = 1, k = 1; i <= 64; ++i) { RFrame(in, in, d, false); if (i == k) { printf(" %.3f", mean(RHalf(false)) / mean(ref)); k *= 2; } }
+            for (int i = 0; i < 200; ++i) RFrame(in, in, d, false); if (!room.lights.empty()) SetLights(room.lights, centre); else SetLights({ lamp }, centre);
+            double back = 0; printf("   on again:"); for (int i = 1, k = 1; i <= 64; ++i) { RFrame(in, in, o, false); if (i == k) { back = mean(RHalf(false)) / mean(ref); printf(" %.3f", back); k *= 2; } } printf("\n");
+            Expect(back > 0.94, "%s: 64 frames after it has come on again the light is there (%.3f)", room.name, back); }
         // a turn: 1.2 degrees a frame, the picture after 24 frames, by how long a pixel has been seen
         double te[2][3], tg[2][3], share[3] = {}; Camera last = in; Img tref;
         for (int m = 0; m < 2; ++m) { passes.settings.giYoung = m ? was : 0; passes.ResetHistory(); frameIndex = 5000; Camera c0 = in, c1 = in; const V3 d = in.target - in.eye;

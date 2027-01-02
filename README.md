@@ -1,13 +1,13 @@
 # You don't have to downgrade Fallout 4 any more
 
-**Version 2.0.0 runs in the newest Fallout 4 from Steam (version 1.11.240), just as Steam installs it.** Ray tracing, DLSS, FSR, XeSS, HDR and the script extender (F4SE) all
+**Version 2.0.1 runs in the newest Fallout 4 from Steam (version 1.11.240), just as Steam installs it.** Ray tracing, DLSS, FSR, XeSS, HDR and the script extender (F4SE) all
 work there. You need no older version of the game and no downgrade tool. The same download runs in version 1.10.163 as well.
 
 ## Download and install
 
 You need Fallout 4 for PC from Steam: **version 1.11.240**, which Steam installs today, **or version 1.10.163**. No other version works. The setup shows which one you have. For ray tracing you need a GeForce RTX, a Radeon RX 6000 or newer, or an Intel Arc GPU.
 
-1. Open the [newest release](https://github.com/theSchizz92/Fallout4-RT/releases/latest) and download `Fallout4-RT-2.0.0.zip`.
+1. Open the [newest release](https://github.com/theSchizz92/Fallout4-RT/releases/latest) and download `Fallout4-RT-2.0.1.zip`.
 2. Unpack the zip file (right-click, "Extract All").
 3. Close Fallout 4 and double-click `Install.cmd` in the unpacked folder.
 4. Check the game folder and click "Install". It takes one to two minutes.
@@ -15,14 +15,14 @@ You need Fallout 4 for PC from Steam: **version 1.11.240**, which Steam installs
 
 To take it out again, double-click `Install.cmd` and click "Remove".
 
-- **Coming from 1.4.5 or older:** start the new `Install.cmd` and click "Install". Your settings stay.
+- **Coming from 2.0.0, 1.4.5 or older:** start the new `Install.cmd` and click "Install". Your settings stay.
 - **Steam has updated your game?** Start `Install.cmd` again and click "Install": the shaders have to be made for the new version. The game tells you when that is needed.
 - **You start the game from a mod manager or a mod list that has its own copy of the game?** Choose the folder of that copy in the setup, not the one in Steam.
 
 Your `Fallout4.exe`, your saves and the game's settings are not changed. The download has nothing of the game in it: the shaders are made
 on your PC, from your own copy.
 
-**2.0.0 is new.** We played and measured it on one PC with a GeForce RTX 5090. If something is wrong on yours, open an [issue](https://github.com/theSchizz92/Fallout4-RT/issues) and attach `f4rhi.log` from the
+**2.0 is new.** We played and measured it on one PC with a GeForce RTX 5090. If something is wrong on yours, open an [issue](https://github.com/theSchizz92/Fallout4-RT/issues) and attach `f4rhi.log` from the
 game folder. In 1.10.163 you can go back to [1.4.5](https://github.com/theSchizz92/Fallout4-RT/releases/tag/v1.4.5) at any time.
 
 ### If you stay on 1.10.163
@@ -38,7 +38,7 @@ newest version of the game again.
 
 | Branch | What it is |
 |---|---|
-| [`f4rhi-2.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0) | **the current version, this page: 2.0.0, January 2027.** Runs in Fallout 4 1.11.240 and 1.10.163. New fixes go here. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-2.0/docs/release/RELEASE_NOTES_2.0.md) |
+| [`f4rhi-2.0`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-2.0) | **the current version, this page: 2.0.1, January 2027.** Runs in Fallout 4 1.11.240 and 1.10.163. New fixes go here. [Release notes](https://github.com/theSchizz92/Fallout4-RT/blob/f4rhi-2.0/docs/release/RELEASE_NOTES_2.0.md) |
 | [`f4rhi-1.4`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.4) | **outdated, no more fixes.** Everything in it is in 2.0. Its last version is 1.4.5, for 1.10.163 only. [Release notes](docs/release/RELEASE_NOTES_1.4.md) |
 | [`f4rhi-1.3`](https://github.com/theSchizz92/Fallout4-RT/tree/f4rhi-1.3) | **outdated, no more fixes.** Everything in it is in 1.4. [Release notes](docs/release/RELEASE_NOTES_1.3.md) |
 | [`fallout-classic`](https://github.com/theSchizz92/Fallout4-RT/tree/fallout-classic) | Fallout 4 played like the first two Fallouts, on top of version 1.2. It gets fixes of its own |
@@ -68,6 +68,13 @@ out in Direct3D 12 by a module of our own (`f4rhi.dll`, source in `rhi\`), and o
 - fixes for running above 60 frames a second and under a render scale (timer, loading screens, Pip-Boy, pause menu,
   VATS, sun glare);
 - our settings in a window of their own, opened from the game's Settings > Display or with F10.
+
+### Fixed in 2.0.1
+
+- **The options window opens at the main menu** of the newest game. In 2.0.0 the game closed there.
+- **DLSS, FSR and XeSS work with every anti-aliasing setting of the game.** With anti-aliasing off or FXAA the picture was only stretched before.
+- **FSR 4 on Windows 10**, with a Radeon card that can run it. New and not tested on Windows 10 by us.
+- **No squares and dots on dark walls** with FSR, XeSS, or DLSS without Ray Reconstruction.
 
 ### New in 2.0.0
 

@@ -362,7 +362,7 @@ CALL(FlareColours, int, (void* to, size_t room, const float* from, size_t size))
 MID(FlareColoursMid)
 {
     float ratio[2]; if (!F4RHI_FlareScale(Targets(), ratio)) return;
-    float* to = (float*)c.rcx; memcpy(to, (const float*)(g_exe + 0x3e5f130), 256); for (int i = 0; i < 64; i += 4) { to[i] *= ratio[0]; to[i + 1] *= ratio[1]; }
+    float* to = (float*)c.rcx; memcpy(to, (const float*)(g_exe + 0x3e5f130), 256); for (int i = 0; i < 64; i += 4) { to[i] *= ratio[0]; to[i + 1] *= ratio[1]; }   // (one version: 1.11.240)
     c.Goto(0x1421c2dc7);
 }
 // Lamps on water. The game asks whether the shader has a constant for the number of lamps; none has, so their places and colours were never

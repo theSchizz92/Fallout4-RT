@@ -137,16 +137,28 @@ float4 stretch(V i) : SV_Target { return t.SampleLevel(sLinear, min(i.uv * scale
 float depth(V i) : SV_Depth { return t.SampleLevel(sPoint, min(i.uv * scale.xy, scale.zw), 0).r; }
 )f4rhi";
 
+// Compiled with the build (build.ps1); from the text above only where the build has not made them (the offline tests).
+#if __has_include("dlss_hdr_shaders.h")
+#include "dlss_hdr_shaders.h"
+#define PIC_SHADER(name) kPic_##name, sizeof kPic_##name
+#else
+#define PIC_SHADER(name) nullptr, 0
+#endif
+static HRESULT PicShader(const BYTE* made, size_t size, const char* entry, const char* target, ID3DBlob** out, ID3DBlob** err)
+{
+    if (!made) return D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, entry, target, 0, 0, out, err);
+    const HRESULT hr = D3DCreateBlob(size, out); if (SUCCEEDED(hr)) memcpy((*out)->GetBufferPointer(), made, size); return hr;
+}
 static bool DlssHdrReady(ID3D11Device* device)
 {
     if (g_hdr.tried) return g_hdr.ready;
     g_hdr.tried = true;
     ComPtr<ID3DBlob> v, a, b, c, e, f, m, err; HRESULT hr;
-    if (FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "vs", "vs_5_0", 0, 0, &v, &err)) ||
-        FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "load", "ps_5_0", 0, 0, &a, &err)) ||
-        FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "stretch", "ps_5_0", 0, 0, &b, &err)) ||
-        FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "noise", "ps_5_0", 0, 0, &e, &err)) || FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "sharpen", "ps_5_0", 0, 0, &f, &err)) || FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "movedMap", "ps_5_0", 0, 0, &m, &err)) ||
-        FAILED(hr = D3DCompile(kDlssHdrShader, sizeof kDlssHdrShader - 1, "dlsshdr", nullptr, nullptr, "depth", "ps_5_0", 0, 0, &c, &err))) {
+    if (FAILED(hr = PicShader(PIC_SHADER(vs), "vs", "vs_5_0", &v, &err)) ||
+        FAILED(hr = PicShader(PIC_SHADER(load), "load", "ps_5_0", &a, &err)) ||
+        FAILED(hr = PicShader(PIC_SHADER(stretch), "stretch", "ps_5_0", &b, &err)) ||
+        FAILED(hr = PicShader(PIC_SHADER(noise), "noise", "ps_5_0", &e, &err)) || FAILED(hr = PicShader(PIC_SHADER(sharpen), "sharpen", "ps_5_0", &f, &err)) || FAILED(hr = PicShader(PIC_SHADER(movedMap), "movedMap", "ps_5_0", &m, &err)) ||
+        FAILED(hr = PicShader(PIC_SHADER(depth), "depth", "ps_5_0", &c, &err))) {
         Log("DLSS before post-processing: shader -> 0x%08lx %s", hr, err ? (const char*)err->GetBufferPointer() : ""); return false; }
     D3D11_BUFFER_DESC bd = {}; bd.ByteWidth = 48; bd.Usage = D3D11_USAGE_DYNAMIC; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     D3D11_SAMPLER_DESC s = {}; s.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT; s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; s.MaxLOD = D3D11_FLOAT32_MAX; s.ComparisonFunc = D3D11_COMPARISON_NEVER;

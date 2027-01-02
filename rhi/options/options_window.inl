@@ -165,10 +165,13 @@ static void ClosePause()
     } __except (EXCEPTION_EXECUTE_HANDLER) { Log("options window: the pause menu could not be closed"); }
 }
 
+static int testKey[3] = { -1, 0, 0 };   // tests: a key of the keyboard (0) or the pad (2), pressed for a frame through the game's own queue
+static void TestKey(int device, int code) { AcquireSRWLockExclusive(&lock); testKey[0] = device; testKey[1] = code; testKey[2] = 2; ReleaseSRWLockExclusive(&lock); }
 static void __fastcall HandOut(void* queue, void* receiver)
 {
     bool pass = true, pause = false;
     AcquireSRWLockExclusive(&lock);
+    if (testKey[0] >= 0) { static UINT64 at = 0; if (at != g_presentIndex) { at = g_presentIndex; AddButton(queue, testKey[0], testKey[1], testKey[2] == 2 ? 1.f : 0.f, testKey[2] == 2 ? 0.f : 0.1f); if (!--testKey[2]) testKey[0] = -1; } }
     handOut(queue, &ear);   // ours first; each event reaches us once
     if (open || holding) {
         if (lettingGo) { lettingGo = false; for (const Held& h : held) if (h.device >= 0 && h.device <= 2) AddButton(queue, h.device, h.code, 0, h.secs); if (stickOut) reinterpret_cast<void (*)(void*, int, int, float, float, int, int)>(Exe() + kAddStick)(queue, 0, 0xb, 0, 0, 0, 0); }

@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <string.h>
 #include <stdio.h>
+#include <stddef.h>
+#include "runtime12.inl"
 
 static HMODULE g_self;
 static bool Beside(wchar_t (&p)[MAX_PATH + 32], const wchar_t* name)   // the full name of a file in this DLL's own folder
@@ -42,6 +44,7 @@ static int __cdecl Begin(void** first, void** last)
 {
     Put(g_initterm); wchar_t p[MAX_PATH + 32]; Next();   // (another mod's file is there from the start, as without us)
     if (Beside(p, L"f4rhi.dll") && GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
+        wchar_t core[MAX_PATH + 32]; if (Beside(core, L"D3D12\\D3D12Core.dll")) if (const char* const said = runtime12::Start(core)) SetEnvironmentVariableA("F4RHI_RUNTIME_SAID", said);   // (f4rhi.log repeats it)
         if (const HMODULE f4rhi = LoadLibraryW(p)) { if (const auto hook = reinterpret_cast<int(__cdecl*)()>(GetProcAddress(f4rhi, "F4RHI_HookGame"))) if (hook()) SetProcessDPIAware(); }   // (screen sizes in real pixels: the game's own program does not ask for them)
         else { wchar_t t[360]; swprintf_s(t, L"Fallout 4 RT could not start: Windows could not load f4rhi.dll (error %lu). Another graphics mod in the game folder (d3d11.dll, dxgi.dll) or a virus scanner can be the cause.\n\nThe game now starts without ray tracing.", GetLastError()); MessageBoxW(nullptr, t, L"Fallout 4 RT", MB_ICONWARNING | MB_SETFOREGROUND); }
     }

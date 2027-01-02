@@ -19,6 +19,12 @@ $commit = & { $ErrorActionPreference = 'SilentlyContinue'; if (-not (Get-Command
     $c = git -C $root rev-parse --short=8 HEAD 2>$null; if ($c) { "commit $c" + $(if (git -C $root status --porcelain --untracked-files=no -- rhi 2>$null) { ' with changes' }) } }
 Set-Content -Path (Join-Path $out 'build_id.h') -Value "#define F4RHI_COMMIT `"$commit`"" -Encoding ascii
 
+# One DLL for two versions of the game: a place in 1.10.163 is written RVA(0x...), which game_table.inc translates. Without it the call lands anywhere in 1.11.240:
+# in 2.0.0 the options window ended the game at the main menu that way (issue 48). `one version` in a line's comment: meant for that version only.
+$bare = Get-ChildItem $here -Recurse -File -Include *.cpp, *.h, *.inl | Where-Object { $_.FullName -notmatch '\\(out|test|proto)\\' -and $_.Name -ne 'job_log.inl' -and ($_.FullName -notmatch '\\classic\\' -or $_.Name -eq 'gamemenu.inl') } |
+    Select-String -Pattern '\+\s*0x[0-9a-fA-F]{6,7}\b' | Where-Object { $_.Line -notmatch 'GameNew\(\)|one version' -and ($_.Line -replace '"[^"]*"' -replace '/\*.*?\*/' -replace '//.*$') -match '\+\s*0x[0-9a-fA-F]{6,7}\b' }
+if ($bare) { throw "addresses without RVA(...), wrong in one of the two versions of the game:`n$(($bare | ForEach-Object { '{0}:{1}' -f $_.Path, $_.LineNumber }) -join "`n")" }
+
 # shaders that need shader model 6 (ray queries) are compiled here with dxc into headers the DLL includes
 . (Join-Path $here '..\devtools\find_sdk.ps1')
 $dxc = Find-SdkTool 'dxc.exe'
@@ -79,6 +85,17 @@ if ($Nrd) {
 $dlssOut = Join-Path $out 'dlss'; New-Item -ItemType Directory -Force $dlssOut | Out-Null
 & $dxc.FullName -nologo -T cs_6_0 -E main -O3 -Vn kRrGuidesCs -Fh (Join-Path $dlssOut 'rr_guides_cs.h') (Join-Path $here 'dlss\rr_guides.hlsl') | Out-Null
 if ($LASTEXITCODE) { throw "dxc failed on dlss\rr_guides.hlsl ($LASTEXITCODE)" }
+# The small picture shaders of dlss\dlss_hdr.inl (sharpening and its neighbours), compiled here with fxc instead of at the game's start: Wine and Proton bring a compiler of their own
+# under the name d3dcompiler_47.dll, and a player's picture was full of black speckles there (issue 46). Same source, same optimisation level: on Windows the bytecode is the same.
+$fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" -ErrorAction SilentlyContinue | Sort-Object { [version]($_.Directory.Parent.Name) } | Select-Object -Last 1
+if (-not $fxc) { throw 'fxc.exe not found in the Windows SDK' }
+$pic = [IO.File]::ReadAllText((Join-Path $here 'dlss\dlss_hdr.inl')); $from = $pic.IndexOf('kDlssHdrShader[] = R"f4rhi(') + 'kDlssHdrShader[] = R"f4rhi('.Length; $pic = $pic.Substring($from, $pic.IndexOf(')f4rhi"', $from) - $from)
+$picFile = Join-Path $dlssOut 'dlss_hdr_source.hlsl'; [IO.File]::WriteAllText($picFile, $pic); $picAll = ''
+foreach ($e in @(@('vs', 'vs_5_0'), @('load', 'ps_5_0'), @('stretch', 'ps_5_0'), @('noise', 'ps_5_0'), @('sharpen', 'ps_5_0'), @('movedMap', 'ps_5_0'), @('depth', 'ps_5_0'))) {
+    $h = Join-Path $dlssOut "dlss_hdr_$($e[0]).h"; & $fxc.FullName /nologo /T $e[1] /E $e[0] /O1 /Vn "kPic_$($e[0])" /Fh $h $picFile | Out-Null
+    if ($LASTEXITCODE) { throw "fxc failed on dlss_hdr.inl $($e[0]) ($LASTEXITCODE)" }; $picAll += [IO.File]::ReadAllText($h) + "`n"
+}
+[IO.File]::WriteAllText((Join-Path $dlssOut 'dlss_hdr_shaders.h'), $picAll)
 $rr = (-not $NoRr) -and (Test-Path (Join-Path $Dlss 'include\nvsdk_ngx_helpers_dlssd.h'))
 $rrDef = if ($rr) { '' } else { Write-Host 'DLSS Ray Reconstruction left out of this build (F4RR_OFF)'; ' /DF4RR_OFF' }
 
